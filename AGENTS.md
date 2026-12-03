@@ -22,7 +22,7 @@
   - 下部パネル（タブ切替・LocalStorage保持）：
     - **[03 CMD]**: ショートカット一覧。
     - **[GENERAL]**: ホイール感度・スクロール幅（0.1x〜2.5x・プリセット）、ホイール回転方向反転（NORMAL/INVERT）、ドラッグ方向反転（NORMAL/INVERT）、データバックアップ（EXPORT DATA / IMPORT DATA）、初期値リセット、PWA・完全オフライン対応（Service Worker + IndexedDB）。
-    - **[COLOR]**: テーマ13種（WHITE / LIGHT / COOL_GRAY / GRAY / NAVY / BLACK / TRUE_BLACK / PINK / BROWN / MOCHA / PAPER / OLIVE / RED）、カバー不透明度・ぼかし、文字サイズ、フォルダーアイコン色（パレット+カスタム）、背景色オーバーライド（ホワイト/ブラック/カスタム）。
+    - **[COLOR]**: テーマ13種（WHITE / LIGHT / LIGHT_GRAY / GRAY / NAVY / BLACK / TRUE_BLACK / PINK / BROWN / MOCHA / PAPER / OLIVE / RED）、カバー不透明度・ぼかし、文字サイズ、フォルダーアイコン色（パレット+カスタム）、背景色オーバーライド（ホワイト/ブラック/カスタム）。
     - **[04 STOCK]**: スクロール位置・閲覧状態の記録・復元・更新・並び替え・リネーム・削除。テーマに調和した落ち着いた配色。
     - **ワイド/コンパクト切替**: WIDE時はサイドバー最下部まで目一杯全開（空き領域自動活用）、COMPACT時は固定高。
 - **閲覧ナビゲーション（NAVIGATION HISTORY）**: 独立セクション化（サイドバー内でD&D並び替え・開閉可能）。ページだけでなく、フォーメーション形状（SQUARE/MASONRY/SCATTER/LIST）、向きフィルター、スクロール位置まで完全復元。

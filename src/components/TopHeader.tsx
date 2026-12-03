@@ -71,7 +71,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         <div
           className={cn(
             "w-8 h-8 flex items-center justify-center rounded-none text-accent",
-            theme === "COOL_GRAY" || theme === "GRAY" || theme === "WHITE"
+            theme === "LIGHT_GRAY" || theme === "GRAY" || theme === "WHITE"
               ? "bg-white border border-panel-border"
               : "bg-panel-border"
           )}
@@ -173,7 +173,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                 : ""
             }`}
           >
-            <Palette size={12} className="shrink-0" /> THEME: {theme === "TRUE_BLACK" ? "T-BLACK" : theme === "COOL_GRAY" ? "C-GRAY" : theme}
+            <Palette size={12} className="shrink-0" /> THEME: {theme === "TRUE_BLACK" ? "T-BLACK" : theme === "LIGHT_GRAY" ? "L-GRAY" : theme}
           </SolidButton>
         </div>
 

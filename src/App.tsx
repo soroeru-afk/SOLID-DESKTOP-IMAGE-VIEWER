@@ -420,10 +420,10 @@ export default function App() {
   }, [appFont]);
 
   const [theme, setTheme] = useState<
-    "NAVY" | "BLACK" | "TRUE_BLACK" | "PAPER" | "PINK" | "WHITE" | "LIGHT" | "COOL_GRAY" | "GRAY" | "BROWN" | "MOCHA" | "OLIVE" | "RED"
+    "NAVY" | "BLACK" | "TRUE_BLACK" | "PAPER" | "PINK" | "WHITE" | "LIGHT" | "LIGHT_GRAY" | "GRAY" | "BROWN" | "MOCHA" | "OLIVE" | "RED"
   >(() => {
     const saved = localStorage.getItem("app_theme");
-    if (saved === "WARM_GRAY") return "COOL_GRAY";
+    if (saved === "WARM_GRAY" || saved === "COOL_GRAY") return "LIGHT_GRAY";
     return (saved as any) || "BLACK";
   });
   const [canvasBg, setCanvasBg] = useState<
@@ -432,7 +432,7 @@ export default function App() {
   const isWhiteTheme = theme === "WHITE";
   const isLightTheme = theme === "LIGHT";
   const isPaperTheme = theme === "PAPER";
-  const isCoolGrayTheme = theme === "COOL_GRAY";
+  const isLightGrayTheme = theme === "LIGHT_GRAY";
   const isGrayTheme = theme === "GRAY";
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
   const themeMenuRef = useRef<HTMLDivElement>(null);
@@ -459,8 +459,8 @@ export default function App() {
 
   const cycleTheme = () => {
     const themes: Array<
-      "NAVY" | "BLACK" | "TRUE_BLACK" | "PAPER" | "PINK" | "WHITE" | "LIGHT" | "COOL_GRAY" | "GRAY" | "BROWN" | "MOCHA" | "OLIVE" | "RED"
-    > = ["WHITE", "LIGHT", "COOL_GRAY", "GRAY", "NAVY", "BLACK", "TRUE_BLACK", "PINK", "BROWN", "MOCHA", "PAPER", "OLIVE", "RED"];
+      "NAVY" | "BLACK" | "TRUE_BLACK" | "PAPER" | "PINK" | "WHITE" | "LIGHT" | "LIGHT_GRAY" | "GRAY" | "BROWN" | "MOCHA" | "OLIVE" | "RED"
+    > = ["WHITE", "LIGHT", "LIGHT_GRAY", "GRAY", "NAVY", "BLACK", "TRUE_BLACK", "PINK", "BROWN", "MOCHA", "PAPER", "OLIVE", "RED"];
     setTheme((prev) => themes[(themes.indexOf(prev as any) + 1) % themes.length]);
   };
 
@@ -810,7 +810,7 @@ export default function App() {
     if (theme === "TRUE_BLACK") color = "#000000";
     else if (theme === "WHITE") color = "#ffffff";
     else if (theme === "LIGHT") color = "#e2e8f0";
-    else if (theme === "COOL_GRAY") color = "#bfc9d6";
+    else if (theme === "LIGHT_GRAY") color = "#e3e3e3";
     else if (theme === "GRAY") color = "#c7c7c7";
     else if (theme === "PAPER") color = "#F2EFE6";
     else if (theme === "RED") color = "#0d0404";
@@ -2470,12 +2470,12 @@ export default function App() {
   }, [jogControllerTheme]);
 
   // pendingScrollRestoreRef declared near navigation history state
-  type AppTheme = "NAVY" | "BLACK" | "TRUE_BLACK" | "PAPER" | "PINK" | "WHITE" | "LIGHT" | "COOL_GRAY" | "GRAY" | "BROWN" | "MOCHA" | "OLIVE" | "RED";
+  type AppTheme = "NAVY" | "BLACK" | "TRUE_BLACK" | "PAPER" | "PINK" | "WHITE" | "LIGHT" | "LIGHT_GRAY" | "GRAY" | "BROWN" | "MOCHA" | "OLIVE" | "RED";
   const DEFAULT_THEME_FOLDER_COLORS: Record<AppTheme, string> = {
     NAVY: "#fbbf24",
     WHITE: "#d97706",
     LIGHT: "#d97706",
-    COOL_GRAY: "#475569",
+    LIGHT_GRAY: "#666666",
     GRAY: "#595959",
     PAPER: "#d9532f",
     BLACK: "#fbbf24",
@@ -2494,7 +2494,7 @@ export default function App() {
           NAVY: "#fbbf24",
           WHITE: "#d97706",
           LIGHT: "#d97706",
-          COOL_GRAY: "#475569",
+          LIGHT_GRAY: "#666666",
           GRAY: "#595959",
           PAPER: "#d9532f",
           BLACK: "#fbbf24",
@@ -2512,7 +2512,7 @@ export default function App() {
       NAVY: "#fbbf24",
       WHITE: "#d97706",
       LIGHT: "#d97706",
-      COOL_GRAY: "#475569",
+      LIGHT_GRAY: "#666666",
       GRAY: "#595959",
       PAPER: "#d9532f",
       BLACK: "#fbbf24",
@@ -5955,8 +5955,8 @@ Images imported: ${importedImages}`);
       }
       // 通常の長方形写真・イラスト画像は、画像ごとの明暗解析で混在せず選択テーマ背景色で100%完全統一！
       const curTheme = theme.toUpperCase();
-      if (curTheme === "WHITE" || curTheme === "LIGHT" || curTheme === "PAPER" || curTheme === "COOL_GRAY" || curTheme === "GRAY") {
-        return "bg-white"; // WHITE・LIGHT・PAPER・COOL_GRAY・GRAY時は白 (White)
+      if (curTheme === "WHITE" || curTheme === "LIGHT" || curTheme === "PAPER" || curTheme === "LIGHT_GRAY" || curTheme === "GRAY") {
+        return "bg-white"; // WHITE・LIGHT・PAPER・LIGHT_GRAY・GRAY時は白 (White)
       }
       if (curTheme === "NAVY") {
         return "bg-[#080c14]"; // NAVY時は落ち着いたダークネイビー
@@ -6000,7 +6000,7 @@ Images imported: ${importedImages}`);
     if (canvasBg === "theme") {
       if (selectedImage?.autoBg === "checkerboard") return true;
       const curTheme = theme.toUpperCase();
-      return curTheme === "WHITE" || curTheme === "LIGHT" || curTheme === "PAPER" || curTheme === "MOCHA" || curTheme === "COOL_GRAY" || curTheme === "GRAY";
+      return curTheme === "WHITE" || curTheme === "LIGHT" || curTheme === "PAPER" || curTheme === "MOCHA" || curTheme === "LIGHT_GRAY" || curTheme === "GRAY";
     }
     if (canvasBg === "auto") {
       return selectedImage?.autoBg === "white" || selectedImage?.autoBg === "checkerboard";
@@ -6618,7 +6618,7 @@ Images imported: ${importedImages}`);
           <div
             className={cn(
               "w-8 h-8 flex items-center justify-center rounded-none text-accent",
-              isCoolGrayTheme || isGrayTheme || isWhiteTheme
+              isLightGrayTheme || isGrayTheme || isWhiteTheme
                 ? "bg-white border border-panel-border"
                 : "bg-panel-border"
             )}
@@ -6836,8 +6836,8 @@ Images imported: ${importedImages}`);
                         ? "#ffffff"
                         : theme === "LIGHT"
                         ? "#0284c7"
-                        : theme === "COOL_GRAY"
-                        ? "#64748b"
+                        : theme === "LIGHT_GRAY"
+                        ? "#bfbfbf"
                         : theme === "GRAY"
                         ? "#808080"
                         : theme === "BROWN"
@@ -6850,7 +6850,7 @@ Images imported: ${importedImages}`);
                   }}
                 />
                 <span className="truncate">
-                  {theme === "TRUE_BLACK" ? "T-BLACK" : theme === "COOL_GRAY" ? "C-GRAY" : theme}
+                  {theme === "TRUE_BLACK" ? "T-BLACK" : theme === "LIGHT_GRAY" ? "L-GRAY" : theme}
                 </span>
               </button>
 
@@ -6890,7 +6890,7 @@ Images imported: ${importedImages}`);
                   {[
                     { id: "WHITE", label: "WHITE", dot: "#ffffff" },
                     { id: "LIGHT", label: "LIGHT", dot: "#0284c7" },
-                    { id: "COOL_GRAY", label: "COOL GRAY", dot: "#64748b" },
+                    { id: "LIGHT_GRAY", label: "LIGHT GRAY", dot: "#bfbfbf" },
                     { id: "GRAY", label: "GRAY", dot: "#808080" },
                     { id: "NAVY", label: "NAVY", dot: "#2563eb" },
                     { id: "BLACK", label: "BLACK", dot: "#334155" },
@@ -8567,7 +8567,7 @@ Images imported: ${importedImages}`);
                                  {[
                                   { id: "WHITE", label: "WHITE (ホワイト)", bg: "#ffffff", panel: "#ffffff", accent: "#111111" },
                                   { id: "LIGHT", label: "LIGHT (ライト)", bg: "#e2e8f0", panel: "#f8fafc", accent: "#0f172a" },
-                                  { id: "COOL_GRAY", label: "COOL GRAY (クールグレー)", bg: "#bfc9d6", panel: "#d4dce6", accent: "#23344a" },
+                                  { id: "LIGHT_GRAY", label: "LIGHT GRAY (ライトグレー)", bg: "#e3e3e3", panel: "#ffffff", accent: "#333333" },
                                   { id: "GRAY", label: "GRAY (グレー)", bg: "#c7c7c7", panel: "#d9d9d9", accent: "#262626" },
                                   { id: "NAVY", label: "NAVY (ネイビー)", bg: "#06090e", panel: "#0b111a", accent: "#3b82f6" },
                                   { id: "BLACK", label: "BLACK (ブラック)", bg: "#0B0C0D", panel: "#14161A", accent: "#e2e5e9" },
@@ -9207,8 +9207,8 @@ Images imported: ${importedImages}`);
                       "h-6 px-2.5 font-mono text-[10px] font-bold rounded-xs flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer select-none",
                       isPaperTheme
                         ? "bg-[#2d241e] hover:bg-[#43372c] text-[#faf7f2] border border-[#2d241e]"
-                        : isCoolGrayTheme
-                        ? "bg-[#1e293b] hover:bg-[#334155] text-white border border-[#1e293b]"
+                        : isLightGrayTheme
+                        ? "bg-[#333333] hover:bg-[#4a4a4a] text-white border border-[#333333]"
                         : isGrayTheme
                         ? "bg-[#262626] hover:bg-[#444444] text-white border border-[#262626]"
                         : isLightTheme || isWhiteTheme
@@ -10674,8 +10674,8 @@ Images imported: ${importedImages}`);
                         "absolute right-full mr-3 bottom-0 whitespace-nowrap backdrop-blur-md px-3 py-1.5 shadow-2xl flex flex-col items-end pointer-events-none animate-in fade-in zoom-in-95 duration-100",
                         isPaperTheme
                           ? "bg-white/95 text-[#2d241e] border border-[#ded7c8] shadow-xl"
-                          : isCoolGrayTheme
-                          ? "bg-white/95 text-[#0f172a] border border-[#9aa8ba] shadow-xl"
+                          : isLightGrayTheme
+                          ? "bg-white/95 text-[#1c1c1c] border border-[#c7c7c7] shadow-xl"
                           : isGrayTheme
                           ? "bg-white/95 text-[#1a1a1a] border border-[#adadad] shadow-xl"
                           : isWhiteTheme
@@ -10687,27 +10687,27 @@ Images imported: ${importedImages}`);
                     >
                       <div className="flex items-center gap-1.5 font-mono text-[12px] font-bold tracking-tight tabular-nums">
                         {(jogDragState.active ? jogDragState.dir : autoScrollDir) === "up" ? (
-                          <span className={cn("flex items-center gap-0.5", isPaperTheme ? "text-[#d9532f]" : isCoolGrayTheme ? "text-[#334155]" : isGrayTheme ? "text-[#333333]" : isWhiteTheme || isLightTheme ? "text-amber-600" : "text-amber-400")}>
+                          <span className={cn("flex items-center gap-0.5", isPaperTheme ? "text-[#d9532f]" : isLightGrayTheme ? "text-[#4a4a4a]" : isGrayTheme ? "text-[#333333]" : isWhiteTheme || isLightTheme ? "text-amber-600" : "text-amber-400")}>
                             <ChevronUp size={13} className="stroke-[3]" />
                             UP
                           </span>
                         ) : (jogDragState.active ? jogDragState.dir : autoScrollDir) === "down" ? (
-                          <span className={cn("flex items-center gap-0.5", isPaperTheme ? "text-sky-700" : isCoolGrayTheme ? "text-slate-700" : isGrayTheme ? "text-[#262626]" : isWhiteTheme || isLightTheme ? "text-sky-600" : "text-sky-400")}>
+                          <span className={cn("flex items-center gap-0.5", isPaperTheme ? "text-sky-700" : isLightGrayTheme ? "text-[#333333]" : isGrayTheme ? "text-[#262626]" : isWhiteTheme || isLightTheme ? "text-sky-600" : "text-sky-400")}>
                             <ChevronDown size={13} className="stroke-[3]" />
                             DOWN
                           </span>
                         ) : (
-                          <span className={isPaperTheme ? "text-[#8c8071]" : isCoolGrayTheme ? "text-[#52637a]" : isGrayTheme ? "text-[#616161]" : isWhiteTheme || isLightTheme ? "text-gray-500" : "text-gray-300"}>STOPPED</span>
+                          <span className={isPaperTheme ? "text-[#8c8071]" : isLightGrayTheme ? "text-[#6b6b6b]" : isGrayTheme ? "text-[#616161]" : isWhiteTheme || isLightTheme ? "text-gray-500" : "text-gray-300"}>STOPPED</span>
                         )}
-                        <span className={isPaperTheme ? "text-[#2d241e]" : isCoolGrayTheme ? "text-[#0f172a]" : isGrayTheme ? "text-[#1a1a1a]" : isWhiteTheme || isLightTheme ? "text-gray-900" : "text-white"}>
+                        <span className={isPaperTheme ? "text-[#2d241e]" : isLightGrayTheme ? "text-[#1c1c1c]" : isGrayTheme ? "text-[#1a1a1a]" : isWhiteTheme || isLightTheme ? "text-gray-900" : "text-white"}>
                           {jogDragState.active ? jogDragState.currentSpeed : autoScrollPxPerSec}{" "}
-                          <span className={cn("text-[10px]", isPaperTheme ? "text-[#5e5447]" : isCoolGrayTheme ? "text-[#334155]" : isGrayTheme ? "text-[#444444]" : isWhiteTheme || isLightTheme ? "text-gray-500" : "text-gray-400")}>px/s</span>
+                          <span className={cn("text-[10px]", isPaperTheme ? "text-[#5e5447]" : isLightGrayTheme ? "text-[#4a4a4a]" : isGrayTheme ? "text-[#444444]" : isWhiteTheme || isLightTheme ? "text-gray-500" : "text-gray-400")}>px/s</span>
                         </span>
-                        <span className={cn("text-[11px] font-mono", isPaperTheme ? "text-[#d9532f]" : isCoolGrayTheme ? "text-[#334155]" : isGrayTheme ? "text-[#333333]" : isWhiteTheme || isLightTheme ? "text-amber-700" : "text-amber-300")}>
+                        <span className={cn("text-[11px] font-mono", isPaperTheme ? "text-[#d9532f]" : isLightGrayTheme ? "text-[#4a4a4a]" : isGrayTheme ? "text-[#333333]" : isWhiteTheme || isLightTheme ? "text-amber-700" : "text-amber-300")}>
                           ({((jogDragState.active ? jogDragState.currentSpeed : autoScrollPxPerSec) / 250).toFixed(1)}x)
                         </span>
                       </div>
-                      <div className={cn("text-[9px] font-mono tracking-wider mt-0.5", isPaperTheme ? "text-[#5e5447]" : isCoolGrayTheme ? "text-[#52637a]" : isGrayTheme ? "text-[#616161]" : isWhiteTheme || isLightTheme ? "text-gray-500" : "text-gray-400")}>
+                      <div className={cn("text-[9px] font-mono tracking-wider mt-0.5", isPaperTheme ? "text-[#5e5447]" : isLightGrayTheme ? "text-[#6b6b6b]" : isGrayTheme ? "text-[#616161]" : isWhiteTheme || isLightTheme ? "text-gray-500" : "text-gray-400")}>
                         WHEEL: SPEED • DRAG: SPEED • CLICK: STOP
                       </div>
                     </div>
@@ -10720,8 +10720,8 @@ Images imported: ${importedImages}`);
                       "flex flex-col items-center backdrop-blur-md shadow-md w-11 rounded-none overflow-hidden transition-colors",
                       isPaperTheme
                         ? "bg-white/95 border border-[#ded7c8] text-[#2d241e]"
-                        : isCoolGrayTheme
-                        ? "bg-white/95 border border-[#9aa8ba] text-[#0f172a]"
+                        : isLightGrayTheme
+                        ? "bg-white/95 border border-[#c7c7c7] text-[#1c1c1c]"
                         : isGrayTheme
                         ? "bg-white/95 border border-[#adadad] text-[#1a1a1a]"
                         : isWhiteTheme
@@ -10742,8 +10742,8 @@ Images imported: ${importedImages}`);
                         "w-full h-7 flex items-center justify-center transition-colors outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0",
                         isPaperTheme
                           ? "text-[#5e5447] hover:text-[#2d241e] hover:bg-[#F2EFE6]"
-                          : isCoolGrayTheme
-                          ? "text-[#334155] hover:text-[#0f172a] hover:bg-[#e2e8f0]"
+                          : isLightGrayTheme
+                          ? "text-[#4a4a4a] hover:text-[#1c1c1c] hover:bg-[#efefef]"
                           : isGrayTheme
                           ? "text-[#444444] hover:text-[#1a1a1a] hover:bg-[#e5e5e5]"
                           : isWhiteTheme
@@ -10763,10 +10763,10 @@ Images imported: ${importedImages}`);
                       onClick={() => setAutoScrollDir((d) => (d === "up" ? null : "up"))}
                       className={cn(
                         "w-full h-7 flex items-center justify-center transition-colors cursor-pointer outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0",
-                        isPaperTheme ? "border-t border-[#ded7c8]" : isCoolGrayTheme ? "border-t border-[#c4cedb]" : isGrayTheme ? "border-t border-[#cccccc]" : isWhiteTheme ? "border-t border-[#9e9e9e]" : isLightTheme ? "border-t border-gray-200" : "border-t border-gray-700/60",
+                        isPaperTheme ? "border-t border-[#ded7c8]" : isLightGrayTheme ? "border-t border-[#d6d6d6]" : isGrayTheme ? "border-t border-[#cccccc]" : isWhiteTheme ? "border-t border-[#9e9e9e]" : isLightTheme ? "border-t border-gray-200" : "border-t border-gray-700/60",
                         autoScrollDir === "up"
-                          ? (isPaperTheme ? "bg-[#d9532f]/20 text-[#d9532f] font-bold" : isCoolGrayTheme ? "bg-[#1e293b]/15 text-[#0f172a] font-bold" : isGrayTheme ? "bg-[#262626]/15 text-[#1a1a1a] font-bold" : isWhiteTheme ? "bg-[#111111]/12 text-[#0a0a0a] font-bold" : isLightTheme ? "bg-amber-500/20 text-amber-700 font-bold" : "bg-amber-500/20 text-amber-400 font-bold")
-                          : (isPaperTheme ? "text-[#5e5447] hover:text-[#2d241e] hover:bg-[#F2EFE6]" : isCoolGrayTheme ? "text-[#334155] hover:text-[#0f172a] hover:bg-[#e2e8f0]" : isGrayTheme ? "text-[#444444] hover:text-[#1a1a1a] hover:bg-[#e5e5e5]" : isWhiteTheme ? "text-[#2e2e2e] hover:text-black hover:bg-[#f2f2f2]" : isLightTheme ? "text-gray-600 hover:text-black hover:bg-gray-100" : "text-gray-300 hover:text-white hover:bg-gray-800")
+                          ? (isPaperTheme ? "bg-[#d9532f]/20 text-[#d9532f] font-bold" : isLightGrayTheme ? "bg-[#333333]/15 text-[#1c1c1c] font-bold" : isGrayTheme ? "bg-[#262626]/15 text-[#1a1a1a] font-bold" : isWhiteTheme ? "bg-[#111111]/12 text-[#0a0a0a] font-bold" : isLightTheme ? "bg-amber-500/20 text-amber-700 font-bold" : "bg-amber-500/20 text-amber-400 font-bold")
+                          : (isPaperTheme ? "text-[#5e5447] hover:text-[#2d241e] hover:bg-[#F2EFE6]" : isLightGrayTheme ? "text-[#4a4a4a] hover:text-[#1c1c1c] hover:bg-[#efefef]" : isGrayTheme ? "text-[#444444] hover:text-[#1a1a1a] hover:bg-[#e5e5e5]" : isWhiteTheme ? "text-[#2e2e2e] hover:text-black hover:bg-[#f2f2f2]" : isLightTheme ? "text-gray-600 hover:text-black hover:bg-gray-100" : "text-gray-300 hover:text-white hover:bg-gray-800")
                       )}
                       title="AUTO SCROLL UP (上へ自動スクロール開始/停止)"
                     >
@@ -10782,12 +10782,12 @@ Images imported: ${importedImages}`);
                       onWheel={handleJogWheel}
                       className={cn(
                         "w-full h-36 relative flex flex-col items-center justify-between py-2 cursor-ns-resize select-none transition-colors touch-none",
-                        isPaperTheme ? "border-y border-[#ded7c8]" : isCoolGrayTheme ? "border-y border-[#c4cedb]" : isGrayTheme ? "border-y border-[#cccccc]" : isWhiteTheme ? "border-y border-[#9e9e9e]" : isLightTheme ? "border-y border-gray-200" : "border-y border-gray-700/70",
+                        isPaperTheme ? "border-y border-[#ded7c8]" : isLightGrayTheme ? "border-y border-[#d6d6d6]" : isGrayTheme ? "border-y border-[#cccccc]" : isWhiteTheme ? "border-y border-[#9e9e9e]" : isLightTheme ? "border-y border-gray-200" : "border-y border-gray-700/70",
                         jogDragState.active || wheelHudVisible
-                          ? (isPaperTheme ? "bg-[#F2EFE6]" : isCoolGrayTheme ? "bg-[#d4dce6]" : isGrayTheme ? "bg-[#d9d9d9]" : isWhiteTheme ? "bg-[#efefef]" : isLightTheme ? "bg-gray-100" : "bg-gray-800/90")
+                          ? (isPaperTheme ? "bg-[#F2EFE6]" : isLightGrayTheme ? "bg-[#ededed]" : isGrayTheme ? "bg-[#d9d9d9]" : isWhiteTheme ? "bg-[#efefef]" : isLightTheme ? "bg-gray-100" : "bg-gray-800/90")
                           : autoScrollDir !== null
                           ? "bg-amber-500/15"
-                          : (isPaperTheme ? "bg-white hover:bg-[#F2EFE6]" : isCoolGrayTheme ? "bg-white hover:bg-[#e2e8f0]" : isGrayTheme ? "bg-white hover:bg-[#e5e5e5]" : isWhiteTheme ? "bg-white hover:bg-[#f2f2f2]" : isLightTheme ? "bg-white hover:bg-gray-50" : "hover:bg-gray-800/50")
+                          : (isPaperTheme ? "bg-white hover:bg-[#F2EFE6]" : isLightGrayTheme ? "bg-white hover:bg-[#efefef]" : isGrayTheme ? "bg-white hover:bg-[#e5e5e5]" : isWhiteTheme ? "bg-white hover:bg-[#f2f2f2]" : isLightTheme ? "bg-white hover:bg-gray-50" : "hover:bg-gray-800/50")
                       )}
                       title="ホイール回転 / 上下ドラッグ: 向き＆速度を無段階調整 / クリック: 停止"
                     >
@@ -10809,8 +10809,8 @@ Images imported: ${importedImages}`);
                         className={cn(
                           "flex flex-col items-center transition-colors pointer-events-none",
                           autoScrollDir === "up" || jogDragState.dir === "up"
-                            ? (isPaperTheme ? "text-[#d9532f] font-bold" : isCoolGrayTheme ? "text-[#0f172a] font-bold" : isGrayTheme ? "text-[#1a1a1a] font-bold" : isWhiteTheme ? "text-[#0a0a0a] font-bold" : isLightTheme ? "text-amber-600 font-bold" : "text-amber-500 font-bold")
-                            : (isPaperTheme ? "text-[#8c8071]" : isCoolGrayTheme ? "text-[#52637a]" : isGrayTheme ? "text-[#616161]" : isWhiteTheme ? "text-[#595959]" : isLightTheme ? "text-gray-400" : "text-gray-500")
+                            ? (isPaperTheme ? "text-[#d9532f] font-bold" : isLightGrayTheme ? "text-[#1c1c1c] font-bold" : isGrayTheme ? "text-[#1a1a1a] font-bold" : isWhiteTheme ? "text-[#0a0a0a] font-bold" : isLightTheme ? "text-amber-600 font-bold" : "text-amber-500 font-bold")
+                            : (isPaperTheme ? "text-[#8c8071]" : isLightGrayTheme ? "text-[#6b6b6b]" : isGrayTheme ? "text-[#616161]" : isWhiteTheme ? "text-[#595959]" : isLightTheme ? "text-gray-400" : "text-gray-500")
                         )}
                       >
                         <ChevronUp
@@ -10825,13 +10825,13 @@ Images imported: ${importedImages}`);
                       {/* Center Knurled Grip & State Badge */}
                       <div className="flex flex-col items-center justify-center gap-0.5 pointer-events-none z-10">
                         <div className="flex items-center gap-0.5">
-                          <div className={cn("w-1 h-3.5", isPaperTheme ? "bg-[#8c8071]" : isCoolGrayTheme ? "bg-[#64748b]" : isGrayTheme ? "bg-[#616161]" : isWhiteTheme ? "bg-[#595959]" : isLightTheme ? "bg-gray-400" : "bg-gray-500")} />
-                          <div className={cn("w-1 h-3.5", isPaperTheme ? "bg-[#8c8071]" : isCoolGrayTheme ? "bg-[#64748b]" : isGrayTheme ? "bg-[#616161]" : isWhiteTheme ? "bg-[#595959]" : isLightTheme ? "bg-gray-400" : "bg-gray-500")} />
-                          <div className={cn("w-1 h-3.5", isPaperTheme ? "bg-[#8c8071]" : isCoolGrayTheme ? "bg-[#64748b]" : isGrayTheme ? "bg-[#616161]" : isWhiteTheme ? "bg-[#595959]" : isLightTheme ? "bg-gray-400" : "bg-gray-500")} />
+                          <div className={cn("w-1 h-3.5", isPaperTheme ? "bg-[#8c8071]" : isLightGrayTheme ? "bg-[#6b6b6b]" : isGrayTheme ? "bg-[#616161]" : isWhiteTheme ? "bg-[#595959]" : isLightTheme ? "bg-gray-400" : "bg-gray-500")} />
+                          <div className={cn("w-1 h-3.5", isPaperTheme ? "bg-[#8c8071]" : isLightGrayTheme ? "bg-[#6b6b6b]" : isGrayTheme ? "bg-[#616161]" : isWhiteTheme ? "bg-[#595959]" : isLightTheme ? "bg-gray-400" : "bg-gray-500")} />
+                          <div className={cn("w-1 h-3.5", isPaperTheme ? "bg-[#8c8071]" : isLightGrayTheme ? "bg-[#6b6b6b]" : isGrayTheme ? "bg-[#616161]" : isWhiteTheme ? "bg-[#595959]" : isLightTheme ? "bg-gray-400" : "bg-gray-500")} />
                         </div>
                         <span className={cn(
                           "font-mono text-[8px] font-bold tracking-tighter uppercase mt-0.5",
-                          isPaperTheme ? "text-[#5e5447]" : isCoolGrayTheme ? "text-[#334155]" : isGrayTheme ? "text-[#444444]" : isWhiteTheme ? "text-[#2e2e2e]" : isLightTheme ? "text-gray-600" : "text-gray-400"
+                          isPaperTheme ? "text-[#5e5447]" : isLightGrayTheme ? "text-[#4a4a4a]" : isGrayTheme ? "text-[#444444]" : isWhiteTheme ? "text-[#2e2e2e]" : isLightTheme ? "text-gray-600" : "text-gray-400"
                         )}>
                           {jogDragState.active
                             ? "DRAG"
@@ -10846,8 +10846,8 @@ Images imported: ${importedImages}`);
                         className={cn(
                           "flex flex-col items-center transition-colors pointer-events-none",
                           autoScrollDir === "down" || jogDragState.dir === "down"
-                            ? (isPaperTheme ? "text-sky-700 font-bold" : isCoolGrayTheme ? "text-[#0f172a] font-bold" : isGrayTheme ? "text-[#1a1a1a] font-bold" : isWhiteTheme ? "text-[#0a0a0a] font-bold" : isLightTheme ? "text-sky-600 font-bold" : "text-sky-500 font-bold")
-                            : (isPaperTheme ? "text-[#8c8071]" : isCoolGrayTheme ? "text-[#52637a]" : isGrayTheme ? "text-[#616161]" : isWhiteTheme ? "text-[#595959]" : isLightTheme ? "text-gray-400" : "text-gray-500")
+                            ? (isPaperTheme ? "text-sky-700 font-bold" : isLightGrayTheme ? "text-[#1c1c1c] font-bold" : isGrayTheme ? "text-[#1a1a1a] font-bold" : isWhiteTheme ? "text-[#0a0a0a] font-bold" : isLightTheme ? "text-sky-600 font-bold" : "text-sky-500 font-bold")
+                            : (isPaperTheme ? "text-[#8c8071]" : isLightGrayTheme ? "text-[#6b6b6b]" : isGrayTheme ? "text-[#616161]" : isWhiteTheme ? "text-[#595959]" : isLightTheme ? "text-gray-400" : "text-gray-500")
                         )}
                       >
                         <ChevronDown
@@ -10866,10 +10866,10 @@ Images imported: ${importedImages}`);
                       onClick={() => setAutoScrollDir((d) => (d === "down" ? null : "down"))}
                       className={cn(
                         "w-full h-7 flex items-center justify-center transition-colors cursor-pointer outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0",
-                        isPaperTheme ? "border-b border-[#ded7c8]" : isCoolGrayTheme ? "border-b border-[#c4cedb]" : isGrayTheme ? "border-b border-[#cccccc]" : isWhiteTheme ? "border-b border-[#9e9e9e]" : isLightTheme ? "border-b border-gray-200" : "border-b border-gray-700/60",
+                        isPaperTheme ? "border-b border-[#ded7c8]" : isLightGrayTheme ? "border-b border-[#d6d6d6]" : isGrayTheme ? "border-b border-[#cccccc]" : isWhiteTheme ? "border-b border-[#9e9e9e]" : isLightTheme ? "border-b border-gray-200" : "border-b border-gray-700/60",
                         autoScrollDir === "down"
-                          ? (isPaperTheme ? "bg-sky-500/20 text-sky-800 font-bold" : isCoolGrayTheme ? "bg-[#1e293b]/15 text-[#0f172a] font-bold" : isGrayTheme ? "bg-[#262626]/15 text-[#1a1a1a] font-bold" : isWhiteTheme ? "bg-[#111111]/12 text-[#0a0a0a] font-bold" : isLightTheme ? "bg-sky-500/20 text-sky-700 font-bold" : "bg-sky-500/20 text-sky-400 font-bold")
-                          : (isPaperTheme ? "text-[#5e5447] hover:text-[#2d241e] hover:bg-[#F2EFE6]" : isCoolGrayTheme ? "text-[#334155] hover:text-[#0f172a] hover:bg-[#e2e8f0]" : isGrayTheme ? "text-[#444444] hover:text-[#1a1a1a] hover:bg-[#e5e5e5]" : isWhiteTheme ? "text-[#2e2e2e] hover:text-black hover:bg-[#f2f2f2]" : isLightTheme ? "text-gray-600 hover:text-black hover:bg-gray-100" : "text-gray-300 hover:text-white hover:bg-gray-800")
+                          ? (isPaperTheme ? "bg-sky-500/20 text-sky-800 font-bold" : isLightGrayTheme ? "bg-[#333333]/15 text-[#1c1c1c] font-bold" : isGrayTheme ? "bg-[#262626]/15 text-[#1a1a1a] font-bold" : isWhiteTheme ? "bg-[#111111]/12 text-[#0a0a0a] font-bold" : isLightTheme ? "bg-sky-500/20 text-sky-700 font-bold" : "bg-sky-500/20 text-sky-400 font-bold")
+                          : (isPaperTheme ? "text-[#5e5447] hover:text-[#2d241e] hover:bg-[#F2EFE6]" : isLightGrayTheme ? "text-[#4a4a4a] hover:text-[#1c1c1c] hover:bg-[#efefef]" : isGrayTheme ? "text-[#444444] hover:text-[#1a1a1a] hover:bg-[#e5e5e5]" : isWhiteTheme ? "text-[#2e2e2e] hover:text-black hover:bg-[#f2f2f2]" : isLightTheme ? "text-gray-600 hover:text-black hover:bg-gray-100" : "text-gray-300 hover:text-white hover:bg-gray-800")
                       )}
                       title="AUTO SCROLL DOWN (下へ自動スクロール開始/停止)"
                     >
@@ -10892,8 +10892,8 @@ Images imported: ${importedImages}`);
                         "w-full h-7 flex items-center justify-center transition-colors outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0",
                         isPaperTheme
                           ? "text-[#5e5447] hover:text-[#2d241e] hover:bg-[#F2EFE6]"
-                          : isCoolGrayTheme
-                          ? "text-[#334155] hover:text-[#0f172a] hover:bg-[#e2e8f0]"
+                          : isLightGrayTheme
+                          ? "text-[#4a4a4a] hover:text-[#1c1c1c] hover:bg-[#efefef]"
                           : isGrayTheme
                           ? "text-[#444444] hover:text-[#1a1a1a] hover:bg-[#e5e5e5]"
                           : isWhiteTheme
@@ -10915,8 +10915,8 @@ Images imported: ${importedImages}`);
                       "flex items-center backdrop-blur-md shadow-md h-7 px-1 rounded-none transition-colors",
                       isPaperTheme
                         ? "bg-white/95 border border-[#ded7c8] text-[#2d241e] shadow-sm"
-                        : isCoolGrayTheme
-                        ? "bg-white/95 border border-[#9aa8ba] text-[#0f172a] shadow-sm"
+                        : isLightGrayTheme
+                        ? "bg-white/95 border border-[#c7c7c7] text-[#1c1c1c] shadow-sm"
                         : isGrayTheme
                         ? "bg-white/95 border border-[#adadad] text-[#1a1a1a] shadow-sm"
                         : isWhiteTheme
@@ -10936,8 +10936,8 @@ Images imported: ${importedImages}`);
                           ? "opacity-30 cursor-not-allowed text-gray-400"
                           : isPaperTheme
                           ? "hover:bg-[#F2EFE6] text-[#2d241e] cursor-pointer"
-                          : isCoolGrayTheme
-                          ? "hover:bg-[#e2e8f0] text-[#0f172a] cursor-pointer"
+                          : isLightGrayTheme
+                          ? "hover:bg-[#efefef] text-[#1c1c1c] cursor-pointer"
                           : isGrayTheme
                           ? "hover:bg-[#e5e5e5] text-[#1a1a1a] cursor-pointer"
                           : isWhiteTheme
@@ -10954,7 +10954,7 @@ Images imported: ${importedImages}`);
                     <span
                       className={cn(
                         "font-mono font-bold text-[10px] tabular-nums px-1 pointer-events-none min-w-[34px] text-center select-none",
-                        isPaperTheme ? "text-[#2d241e]" : isCoolGrayTheme ? "text-[#0f172a]" : isGrayTheme ? "text-[#1a1a1a]" : isWhiteTheme ? "text-[#0a0a0a]" : isLightTheme ? "text-gray-800" : "text-gray-200"
+                        isPaperTheme ? "text-[#2d241e]" : isLightGrayTheme ? "text-[#1c1c1c]" : isGrayTheme ? "text-[#1a1a1a]" : isWhiteTheme ? "text-[#0a0a0a]" : isLightTheme ? "text-gray-800" : "text-gray-200"
                       )}
                       title={`${autoScrollPxPerSec} px/s`}
                     >
@@ -10971,8 +10971,8 @@ Images imported: ${importedImages}`);
                           ? "opacity-30 cursor-not-allowed text-gray-400"
                           : isPaperTheme
                           ? "hover:bg-[#F2EFE6] text-[#2d241e] cursor-pointer"
-                          : isCoolGrayTheme
-                          ? "hover:bg-[#e2e8f0] text-[#0f172a] cursor-pointer"
+                          : isLightGrayTheme
+                          ? "hover:bg-[#efefef] text-[#1c1c1c] cursor-pointer"
                           : isGrayTheme
                           ? "hover:bg-[#e5e5e5] text-[#1a1a1a] cursor-pointer"
                           : isWhiteTheme
