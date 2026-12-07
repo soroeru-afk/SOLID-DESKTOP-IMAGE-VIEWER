@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "motion/react";
 import {
   Folder,
   FolderOpen,
+  ChevronLeft,
   ChevronRight,
   Layers,
   Star,
@@ -129,15 +130,17 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
     id: string;
   } | null>(null);
 
-  // Category Cover Art Selection Modal States
+  // Category Cover Art Selection Modal States (Hierarchical Drill-Down)
   const [categoryCoverModalTarget, setCategoryCoverModalTarget] = useState<CategoryRecord | null>(null);
-  const [categoryCoverCandidateImages, setCategoryCoverCandidateImages] = useState<ImageRecord[]>([]);
+  const [coverBrowseCategoryId, setCoverBrowseCategoryId] = useState<string | null>(null);
+  const [coverBrowseDataset, setCoverBrowseDataset] = useState<DatasetRecord | null>(null);
+  const [categoryCoverCandidateImages, setCategoryCoverCandidateImages] = useState<Array<{ image: ImageRecord; url: string }>>([]);
   const [isLoadingCoverImages, setIsLoadingCoverImages] = useState(false);
   const [coverSearchQuery, setCoverSearchQuery] = useState("");
 
   // Dataset Cover Art Selection Modal States
   const [datasetCoverModalTarget, setDatasetCoverModalTarget] = useState<DatasetRecord | null>(null);
-  const [datasetCoverCandidateImages, setDatasetCoverCandidateImages] = useState<ImageRecord[]>([]);
+  const [datasetCoverCandidateImages, setDatasetCoverCandidateImages] = useState<Array<{ image: ImageRecord; url: string }>>([]);
   const [isLoadingDatasetCoverImages, setIsLoadingDatasetCoverImages] = useState(false);
   const [datasetCoverSearchQuery, setDatasetCoverSearchQuery] = useState("");
 
@@ -228,42 +231,81 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
     return null;
   };
 
-  const handleOpenCategoryCoverModal = async (cat: CategoryRecord, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
-    setCategoryCoverModalTarget(cat);
-    setIsLoadingCoverImages(true);
-    setCoverSearchQuery("");
-    try {
-      const dsIds: string[] = [];
-      const collectDsIds = (targetCatId: string) => {
-        const direct = datasets.filter((d) => d.categoryId === targetCatId);
-        direct.forEach((d) => dsIds.push(d.id));
-        const subs = categories.filter((c) => c.parentId === targetCatId);
-        subs.forEach((sub) => collectDsIds(sub.id));
-      };
-      collectDsIds(cat.id);
+  const revokeCoverUrls = (items: Array<{ image: ImageRecord; url: string }>) => {
+    items.forEach((item) => {
+      if (item.url) URL.revokeObjectURL(item.url);
+    });
+  };
 
-      const allCandidateImages: ImageRecord[] = [];
-      for (const dsId of dsIds) {
-        const imgs = await getImagesByDataset(dsId);
-        allCandidateImages.push(...imgs);
-      }
-      setCategoryCoverCandidateImages(allCandidateImages);
+  const closeCategoryCoverModal = () => {
+    revokeCoverUrls(categoryCoverCandidateImages);
+    setCategoryCoverCandidateImages([]);
+    setCategoryCoverModalTarget(null);
+    setCoverBrowseCategoryId(null);
+    setCoverBrowseDataset(null);
+    setCoverSearchQuery("");
+  };
+
+  const handleOpenCategoryCoverModal = (cat: CategoryRecord, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    revokeCoverUrls(categoryCoverCandidateImages);
+    setCategoryCoverCandidateImages([]);
+    setCategoryCoverModalTarget(cat);
+    setCoverBrowseCategoryId(cat.id);
+    setCoverBrowseDataset(null);
+    setIsLoadingCoverImages(false);
+    setCoverSearchQuery("");
+  };
+
+  const handleBrowseCategoryInCoverModal = (catId: string) => {
+    revokeCoverUrls(categoryCoverCandidateImages);
+    setCategoryCoverCandidateImages([]);
+    setCoverBrowseDataset(null);
+    setCoverBrowseCategoryId(catId);
+    setCoverSearchQuery("");
+  };
+
+  const handleOpenDatasetInCategoryCoverModal = async (ds: DatasetRecord) => {
+    revokeCoverUrls(categoryCoverCandidateImages);
+    setCategoryCoverCandidateImages([]);
+    setCoverBrowseDataset(ds);
+    setCoverSearchQuery("");
+    setIsLoadingCoverImages(true);
+    try {
+      const imgs = await getImagesByDataset(ds.id);
+      const mapped = imgs.map((image) => ({
+        image,
+        url: image.data ? URL.createObjectURL(image.data) : "",
+      }));
+      setCategoryCoverCandidateImages(mapped);
     } catch (err) {
-      console.error("Failed to load candidate images for category cover", err);
+      console.error("Failed to load candidate images for dataset in category cover modal", err);
     } finally {
       setIsLoadingCoverImages(false);
     }
   };
 
+  const closeDatasetCoverModal = () => {
+    revokeCoverUrls(datasetCoverCandidateImages);
+    setDatasetCoverCandidateImages([]);
+    setDatasetCoverModalTarget(null);
+    setDatasetCoverSearchQuery("");
+  };
+
   const handleOpenDatasetCoverModal = async (ds: DatasetRecord, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
+    revokeCoverUrls(datasetCoverCandidateImages);
+    setDatasetCoverCandidateImages([]);
     setDatasetCoverModalTarget(ds);
     setIsLoadingDatasetCoverImages(true);
     setDatasetCoverSearchQuery("");
     try {
       const imgs = await getImagesByDataset(ds.id);
-      setDatasetCoverCandidateImages(imgs);
+      const mapped = imgs.map((image) => ({
+        image,
+        url: image.data ? URL.createObjectURL(image.data) : "",
+      }));
+      setDatasetCoverCandidateImages(mapped);
     } catch (err) {
       console.error("Failed to load candidate images for dataset cover", err);
     } finally {
@@ -2949,7 +2991,7 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
             )}
           </AnimatePresence>
 
-          {/* Category Cover Art Selection Modal */}
+          {/* Category Cover Art Selection Modal (Hierarchical Drill-Down) */}
           <AnimatePresence>
             {categoryCoverModalTarget && (
               <motion.div
@@ -2958,133 +3000,358 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                 exit={{ opacity: 0 }}
                 className="fixed inset-0 z-[130] bg-root-bg/80 flex items-center justify-center p-6 backdrop-blur-sm"
               >
-                <div className="bg-panel-bg border border-amber-500/50 p-6 font-mono w-[760px] max-w-[94vw] h-[85vh] max-h-[800px] flex flex-col shadow-[0_0_40px_rgba(245,158,11,0.2)]">
-                  {/* Header */}
-                  <div className="flex items-center justify-between pb-3 border-b border-panel-border/80 shrink-0">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <FolderIconComponent
-                        iconType={categoryCoverModalTarget.icon}
-                        size={20}
-                        style={{ color: categoryCoverModalTarget.color || undefined }}
-                        className="text-amber-400 shrink-0"
-                      />
-                      <div>
-                        <h2 className="text-amber-400 font-bold text-sm uppercase flex items-center gap-2 truncate">
-                          <span>{t("SELECT FOLDER COVER ART", "フォルダーのカバー画像を選択")}</span>
-                        </h2>
-                        <span className="text-[11px] text-text-muted">
-                          {t("Folder: ", "フォルダー: ")}
-                          <span className="text-text-primary font-bold">{categoryCoverModalTarget.name}</span>
-                          {" "}• {categoryCoverCandidateImages.length} {t("images available in sub-datasets", "枚の画像が利用可能")}
-                        </span>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setCategoryCoverModalTarget(null)}
-                      className="p-1.5 text-text-muted hover:text-text-primary hover:bg-panel-border/50 rounded transition-colors"
-                    >
-                      <X size={18} />
-                    </button>
-                  </div>
+                {(() => {
+                  const activeBrowseCatId = coverBrowseCategoryId || categoryCoverModalTarget.id;
+                  const browseChain: CategoryRecord[] = [];
+                  let curId: string | null | undefined = activeBrowseCatId;
+                  while (curId) {
+                    const found = categories.find((c) => c.id === curId);
+                    if (!found) break;
+                    browseChain.unshift(found);
+                    if (found.id === categoryCoverModalTarget.id) break;
+                    curId = found.parentId;
+                  }
+                  if (browseChain.length === 0) {
+                    browseChain.push(categoryCoverModalTarget);
+                  }
 
-                  {/* Top Controls: Search & Reset & Crop Position */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 py-3 border-b border-panel-border/60 shrink-0">
-                    <div className="relative flex-1 min-w-[200px]">
-                      <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted" />
-                      <input
-                        type="text"
-                        value={coverSearchQuery}
-                        onChange={(e) => setCoverSearchQuery(e.target.value)}
-                        placeholder={t("SEARCH IMAGES BY NAME...", "画像名で検索...")}
-                        className="w-full bg-root-bg border border-panel-border text-text-primary pl-8 pr-3 py-1.5 text-xs font-mono outline-none focus:border-accent"
-                      />
-                    </div>
+                  const currentBrowseCategory = browseChain[browseChain.length - 1];
+                  const canGoBack = Boolean(coverBrowseDataset) || activeBrowseCatId !== categoryCoverModalTarget.id;
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      {/* Crop position cycle button */}
-                      {onCycleCategoryCoverPosition && (
+                  const handleGoBackLevel = () => {
+                    if (coverBrowseDataset) {
+                      handleBrowseCategoryInCoverModal(activeBrowseCatId);
+                    } else if (activeBrowseCatId !== categoryCoverModalTarget.id) {
+                      const parentId = currentBrowseCategory?.parentId || categoryCoverModalTarget.id;
+                      const isInsideTarget = browseChain.some((c) => c.id === parentId);
+                      handleBrowseCategoryInCoverModal(isInsideTarget ? parentId : categoryCoverModalTarget.id);
+                    }
+                  };
+
+                  const subFolders = categories.filter((c) => c.parentId === activeBrowseCatId);
+                  const directDatasets = datasets.filter((d) => d.categoryId === activeBrowseCatId);
+                  const q = coverSearchQuery.trim().toLowerCase();
+                  const filteredSubFolders = q
+                    ? subFolders.filter((c) => c.name.toLowerCase().includes(q))
+                    : subFolders;
+                  const filteredDirectDatasets = q
+                    ? directDatasets.filter((d) => d.name.toLowerCase().includes(q))
+                    : directDatasets;
+                  const filteredImages = q
+                    ? categoryCoverCandidateImages.filter((item) =>
+                        item.image.name.toLowerCase().includes(q)
+                      )
+                    : categoryCoverCandidateImages;
+
+                  return (
+                    <div className="bg-panel-bg border border-amber-500/50 p-6 font-mono w-[820px] max-w-[94vw] h-[85vh] max-h-[820px] flex flex-col shadow-[0_0_40px_rgba(245,158,11,0.2)]">
+                      {/* Header */}
+                      <div className="flex items-center justify-between pb-3 border-b border-panel-border/80 shrink-0">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <FolderIconComponent
+                            iconType={categoryCoverModalTarget.icon}
+                            size={20}
+                            style={{ color: categoryCoverModalTarget.color || undefined }}
+                            className="text-amber-400 shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <h2 className="text-amber-400 font-bold text-sm uppercase flex items-center gap-2 truncate">
+                              <span>{t("SELECT FOLDER COVER ART", "フォルダーのカバー画像を選択")}</span>
+                            </h2>
+                            <span className="text-[11px] text-text-muted block truncate tabular-nums">
+                              {t("Target Folder: ", "設定対象: ")}
+                              <span className="text-text-primary font-bold">{categoryCoverModalTarget.name}</span>
+                              {" "}• {getCategoryTotalCount(categoryCoverModalTarget.id)} {t("images total", "枚 (配下合計)")}
+                            </span>
+                          </div>
+                        </div>
                         <button
                           type="button"
-                          onClick={(e) => onCycleCategoryCoverPosition(categoryCoverModalTarget.id, e)}
-                          className="px-2.5 py-1.5 bg-root-bg border border-panel-border hover:border-accent text-text-primary hover:text-accent text-xs font-mono font-bold transition-colors flex items-center gap-1.5"
-                          title={t("Cycle crop position", "トリミング表示位置切替")}
+                          onClick={closeCategoryCoverModal}
+                          className="p-1.5 text-text-muted hover:text-text-primary hover:bg-panel-border/50 rounded transition-colors cursor-pointer"
                         >
-                          <span className="text-text-muted font-normal">POS:</span>
-                          <span className="text-accent uppercase">
-                            {categoryCoverModalTarget.coverImagePosition === "center"
-                              ? "MID"
-                              : categoryCoverModalTarget.coverImagePosition === "bottom"
-                              ? "BTM"
-                              : "TOP"}
-                          </span>
+                          <X size={18} />
                         </button>
-                      )}
-
-                      {/* Reset to Auto button */}
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (onSetCategoryCoverImage) {
-                            await onSetCategoryCoverImage(categoryCoverModalTarget.id, null);
-                            setCategoryCoverModalTarget((prev) => (prev ? { ...prev, coverImageId: undefined } : null));
-                          }
-                        }}
-                        className={cn(
-                          "px-3 py-1.5 text-xs font-mono border transition-colors flex items-center gap-1.5",
-                          !categoryCoverModalTarget.coverImageId
-                            ? "bg-amber-500/20 border-amber-500 text-amber-400 font-bold"
-                            : "border-panel-border text-text-muted hover:text-text-primary hover:border-text-muted bg-root-bg"
-                        )}
-                        title={t("Reset to default automatic cover", "自動設定（先頭の画像）に戻す")}
-                      >
-                        <Bookmark size={13} className={!categoryCoverModalTarget.coverImageId ? "text-amber-400" : ""} />
-                        <span>{t("AUTO (DEFAULT)", "自動（初期設定）")}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Image Grid Area */}
-                  <div className="flex-1 overflow-y-auto p-2 bg-root-bg/50 border border-panel-border/40 my-3 scrollbar-dark">
-                    {isLoadingCoverImages ? (
-                      <div className="h-full flex flex-col items-center justify-center text-text-muted text-xs font-mono py-12">
-                        <ImageIcon size={36} className="animate-spin mb-3 text-amber-400 opacity-60" />
-                        <span>{t("LOADING IMAGES...", "画像を読み込み中...")}</span>
                       </div>
-                    ) : categoryCoverCandidateImages.length === 0 ? (
-                      <div className="h-full flex flex-col items-center justify-center text-text-muted text-xs font-mono py-12 text-center">
-                        <ImageIcon size={40} className="mb-3 opacity-30" />
-                        <p className="font-bold text-text-primary mb-1">
-                          {t("NO IMAGES FOUND IN THIS FOLDER", "このフォルダー配下に画像がありません")}
-                        </p>
-                        <p className="text-[11px] text-text-muted max-w-sm">
-                          {t(
-                            "Add datasets with images inside this folder to select a custom cover art.",
-                            "このフォルダー内に画像を含むリストを作成すると、カバー画像を選択できるようになります。"
+
+                      {/* Drill-Down Breadcrumb Bar */}
+                      <div className="flex flex-wrap items-center gap-1.5 py-2 px-2.5 mt-3 bg-root-bg/70 border border-panel-border/70 text-[11px] shrink-0">
+                        <button
+                          type="button"
+                          onClick={handleGoBackLevel}
+                          disabled={!canGoBack}
+                          className={cn(
+                            "px-2 py-0.5 border rounded-[2px] flex items-center gap-1 font-bold transition-colors shrink-0",
+                            canGoBack
+                              ? "border-panel-border bg-panel-bg text-text-primary hover:border-amber-400 hover:text-amber-400 cursor-pointer"
+                              : "border-panel-border/40 bg-panel-bg/40 text-text-muted/40 cursor-not-allowed"
                           )}
-                        </p>
+                          title={t("Go up one level", "1つ上の階層へ戻る")}
+                        >
+                          <ChevronLeft size={12} />
+                          <span>{t("BACK", "戻る")}</span>
+                        </button>
+
+                        <div className="h-3.5 w-[1px] bg-panel-border/70 mx-0.5 shrink-0" />
+
+                        <div className="flex flex-wrap items-center gap-1 min-w-0 flex-1">
+                          {browseChain.map((crumb, idx) => {
+                            const isCurrentCrumb = !coverBrowseDataset && idx === browseChain.length - 1;
+                            return (
+                              <React.Fragment key={crumb.id}>
+                                {idx > 0 && <ChevronRight size={12} className="text-text-muted shrink-0" />}
+                                <button
+                                  type="button"
+                                  onClick={() => handleBrowseCategoryInCoverModal(crumb.id)}
+                                  className={cn(
+                                    "px-1.5 py-0.5 rounded-[2px] flex items-center gap-1 truncate max-w-[180px] transition-colors cursor-pointer",
+                                    isCurrentCrumb
+                                      ? "bg-amber-500/20 text-amber-400 font-bold border border-amber-500/40"
+                                      : "text-text-secondary hover:text-text-primary hover:bg-panel-border/40"
+                                  )}
+                                  title={crumb.name}
+                                >
+                                  <FolderIconComponent
+                                    iconType={crumb.icon}
+                                    size={11}
+                                    style={{ color: crumb.color || undefined }}
+                                    className="shrink-0"
+                                  />
+                                  <span className="truncate">{crumb.name}</span>
+                                </button>
+                              </React.Fragment>
+                            );
+                          })}
+
+                          {coverBrowseDataset && (
+                            <>
+                              <ChevronRight size={12} className="text-text-muted shrink-0" />
+                              <span className="px-1.5 py-0.5 rounded-[2px] bg-amber-500/20 text-amber-400 font-bold border border-amber-500/40 flex items-center gap-1 truncate max-w-[200px]">
+                                <Layers size={11} className="shrink-0" />
+                                <span className="truncate">{coverBrowseDataset.name}</span>
+                              </span>
+                            </>
+                          )}
+                        </div>
                       </div>
-                    ) : (
-                      (() => {
-                        const filtered = coverSearchQuery.trim()
-                          ? categoryCoverCandidateImages.filter((img) =>
-                              img.name.toLowerCase().includes(coverSearchQuery.toLowerCase())
-                            )
-                          : categoryCoverCandidateImages;
 
-                        if (filtered.length === 0) {
-                          return (
-                            <div className="h-full flex flex-col items-center justify-center text-text-muted text-xs font-mono py-12">
-                              <span>{t("NO MATCHING IMAGES FOUND", "該当する画像が見つかりませんでした")}</span>
+                      {/* Top Controls: Search & Reset & Crop Position */}
+                      <div className="flex flex-wrap items-center justify-between gap-3 py-2.5 border-b border-panel-border/60 shrink-0">
+                        <div className="relative flex-1 min-w-[200px]">
+                          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted" />
+                          <input
+                            type="text"
+                            value={coverSearchQuery}
+                            onChange={(e) => setCoverSearchQuery(e.target.value)}
+                            placeholder={
+                              coverBrowseDataset
+                                ? t("FILTER IMAGES IN THIS DATASET...", "このセット内の画像名で絞り込み...")
+                                : t("FILTER SUBFOLDERS / DATASETS...", "この階層のフォルダー・セット名で絞り込み...")
+                            }
+                            className="w-full bg-root-bg border border-panel-border text-text-primary pl-8 pr-7 py-1.5 text-xs font-mono outline-none focus:border-accent"
+                          />
+                          {coverSearchQuery && (
+                            <button
+                              type="button"
+                              onClick={() => setCoverSearchQuery("")}
+                              className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary cursor-pointer"
+                            >
+                              <X size={13} />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {/* Crop position cycle button */}
+                          {onCycleCategoryCoverPosition && (
+                            <button
+                              type="button"
+                              onClick={(e) => onCycleCategoryCoverPosition(categoryCoverModalTarget.id, e)}
+                              className="px-2.5 py-1.5 bg-root-bg border border-panel-border hover:border-accent text-text-primary hover:text-accent text-xs font-mono font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                              title={t("Cycle crop position", "トリミング表示位置切替")}
+                            >
+                              <span className="text-text-muted font-normal">POS:</span>
+                              <span className="text-accent uppercase">
+                                {categoryCoverModalTarget.coverImagePosition === "center"
+                                  ? "MID"
+                                  : categoryCoverModalTarget.coverImagePosition === "bottom"
+                                  ? "BTM"
+                                  : "TOP"}
+                              </span>
+                            </button>
+                          )}
+
+                          {/* Reset to Auto button */}
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (onSetCategoryCoverImage) {
+                                await onSetCategoryCoverImage(categoryCoverModalTarget.id, null);
+                                setCategoryCoverModalTarget((prev) => (prev ? { ...prev, coverImageId: undefined } : null));
+                              }
+                            }}
+                            className={cn(
+                              "px-3 py-1.5 text-xs font-mono border transition-colors flex items-center gap-1.5 cursor-pointer",
+                              !categoryCoverModalTarget.coverImageId
+                                ? "bg-amber-500/20 border-amber-500 text-amber-400 font-bold"
+                                : "border-panel-border text-text-muted hover:text-text-primary hover:border-text-muted bg-root-bg"
+                            )}
+                            title={t("Reset to default automatic cover", "自動設定（先頭の画像）に戻す")}
+                          >
+                            <Bookmark size={13} className={!categoryCoverModalTarget.coverImageId ? "text-amber-400" : ""} />
+                            <span>{t("AUTO (DEFAULT)", "自動（初期設定）")}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Main Content Area: Hierarchy Browser OR Single Dataset Image Grid */}
+                      <div className="flex-1 overflow-y-auto p-2.5 bg-root-bg/50 border border-panel-border/40 my-3 scrollbar-dark">
+                        {!coverBrowseDataset ? (
+                          subFolders.length === 0 && directDatasets.length === 0 ? (
+                            <div className="h-full flex flex-col items-center justify-center text-text-muted text-xs font-mono py-12 text-center">
+                              <Folder size={40} className="mb-3 opacity-30" />
+                              <p className="font-bold text-text-primary mb-1">
+                                {t("NO SUBFOLDERS OR DATASETS HERE", "この階層にフォルダーやセットがありません")}
+                              </p>
+                              <p className="text-[11px] text-text-muted max-w-sm">
+                                {t(
+                                  "Add datasets with images inside this folder to select a custom cover art.",
+                                  "このフォルダー内に画像を含むリストを作成すると、カバー画像を選択できるようになります。"
+                                )}
+                              </p>
                             </div>
-                          );
-                        }
+                          ) : filteredSubFolders.length === 0 && filteredDirectDatasets.length === 0 ? (
+                            <div className="h-full flex flex-col items-center justify-center text-text-muted text-xs font-mono py-12">
+                              <span>{t("NO MATCHING FOLDERS OR DATASETS", "該当するフォルダー・セットが見つかりませんでした")}</span>
+                            </div>
+                          ) : (
+                            <div className="flex flex-col gap-5 p-1">
+                              {/* Subfolders section */}
+                              {filteredSubFolders.length > 0 && (
+                                <div className="flex flex-col gap-2">
+                                  <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider flex items-center gap-1.5 border-b border-panel-border/50 pb-1">
+                                    <Folder size={12} className="text-folder-icon" />
+                                    <span>{t("SUBFOLDERS", "サブフォルダー")}</span>
+                                    <span className="tabular-nums">({filteredSubFolders.length})</span>
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                                    {filteredSubFolders.map((sub) => {
+                                      const thumbUrl = getCategoryCoverUrl(sub.id);
+                                      const subCount = getCategoryTotalCount(sub.id);
+                                      return (
+                                        <button
+                                          key={sub.id}
+                                          type="button"
+                                          onClick={() => handleBrowseCategoryInCoverModal(sub.id)}
+                                          className="group flex items-center gap-2.5 p-2 bg-panel-bg border border-panel-border hover:border-amber-400/80 hover:bg-panel-bg/80 rounded-[2px] text-left transition-all cursor-pointer"
+                                        >
+                                          <div className="w-12 h-12 shrink-0 bg-black/30 border border-panel-border/70 rounded-[2px] overflow-hidden flex items-center justify-center">
+                                            {thumbUrl ? (
+                                              <img
+                                                src={thumbUrl}
+                                                alt={sub.name}
+                                                className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                                                style={{ objectPosition: getCoverPositionStyle(sub.coverImagePosition) }}
+                                              />
+                                            ) : (
+                                              <FolderIconComponent
+                                                iconType={sub.icon}
+                                                size={20}
+                                                style={{ color: sub.color || undefined }}
+                                                className="text-folder-icon opacity-80"
+                                              />
+                                            )}
+                                          </div>
+                                          <div className="flex-1 min-w-0">
+                                            <div className="flex items-center gap-1 text-xs font-bold text-text-primary group-hover:text-amber-400 truncate">
+                                              <FolderIconComponent
+                                                iconType={sub.icon}
+                                                size={12}
+                                                style={{ color: sub.color || undefined }}
+                                                className="shrink-0"
+                                              />
+                                              <span className="truncate">{sub.name}</span>
+                                            </div>
+                                            <div className="text-[10px] text-text-muted tabular-nums mt-0.5">
+                                              {subCount} {t("images", "枚")}
+                                            </div>
+                                          </div>
+                                          <ChevronRight size={14} className="text-text-muted group-hover:text-amber-400 shrink-0" />
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
 
-                        return (
+                              {/* Direct datasets section */}
+                              {filteredDirectDatasets.length > 0 && (
+                                <div className="flex flex-col gap-2">
+                                  <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider flex items-center gap-1.5 border-b border-panel-border/50 pb-1">
+                                    <Layers size={12} className="text-accent" />
+                                    <span>{t("DATASETS (CLICK TO VIEW IMAGES)", "データセット（クリックして画像を選択）")}</span>
+                                    <span className="tabular-nums">({filteredDirectDatasets.length})</span>
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                                    {filteredDirectDatasets.map((ds) => {
+                                      const thumbUrl = datasetPreviewUrls[ds.id];
+                                      const dsCount = datasetCounts[ds.id] || 0;
+                                      return (
+                                        <button
+                                          key={ds.id}
+                                          type="button"
+                                          onClick={() => handleOpenDatasetInCategoryCoverModal(ds)}
+                                          className="group flex items-center gap-2.5 p-2 bg-panel-bg border border-panel-border hover:border-amber-400/80 hover:bg-panel-bg/80 rounded-[2px] text-left transition-all cursor-pointer"
+                                        >
+                                          <div className="w-12 h-12 shrink-0 bg-black/30 border border-panel-border/70 rounded-[2px] overflow-hidden flex items-center justify-center">
+                                            {thumbUrl ? (
+                                              <img
+                                                src={thumbUrl}
+                                                alt={ds.name}
+                                                className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                                                style={{ objectPosition: getCoverPositionStyle(ds.coverImagePosition) }}
+                                              />
+                                            ) : (
+                                              <Layers size={18} className="text-text-muted opacity-60" />
+                                            )}
+                                          </div>
+                                          <div className="flex-1 min-w-0">
+                                            <div className="text-xs font-bold text-text-primary group-hover:text-amber-400 truncate">
+                                              {ds.name}
+                                            </div>
+                                            <div className="text-[10px] text-text-muted tabular-nums mt-0.5">
+                                              {dsCount} {t("images", "枚")}
+                                            </div>
+                                          </div>
+                                          <ChevronRight size={14} className="text-text-muted group-hover:text-amber-400 shrink-0" />
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )
+                        ) : isLoadingCoverImages ? (
+                          <div className="h-full flex flex-col items-center justify-center text-text-muted text-xs font-mono py-12">
+                            <ImageIcon size={36} className="animate-spin mb-3 text-amber-400 opacity-60" />
+                            <span>{t("LOADING DATASET IMAGES...", "セットの画像を読み込み中...")}</span>
+                          </div>
+                        ) : categoryCoverCandidateImages.length === 0 ? (
+                          <div className="h-full flex flex-col items-center justify-center text-text-muted text-xs font-mono py-12 text-center">
+                            <ImageIcon size={40} className="mb-3 opacity-30" />
+                            <p className="font-bold text-text-primary mb-1">
+                              {t("NO IMAGES FOUND IN THIS DATASET", "このセット内に画像がありません")}
+                            </p>
+                          </div>
+                        ) : filteredImages.length === 0 ? (
+                          <div className="h-full flex flex-col items-center justify-center text-text-muted text-xs font-mono py-12">
+                            <span>{t("NO MATCHING IMAGES FOUND", "該当する画像が見つかりませんでした")}</span>
+                          </div>
+                        ) : (
                           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 p-1">
-                            {filtered.map((img) => {
+                            {filteredImages.map(({ image: img, url: imgUrl }) => {
                               const isCurrentCover = categoryCoverModalTarget.coverImageId === img.id;
-                              const imgUrl = img.data ? URL.createObjectURL(img.data) : "";
 
                               return (
                                 <div
@@ -3109,6 +3376,7 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                                     <img
                                       src={imgUrl}
                                       alt={img.name}
+                                      loading="lazy"
                                       className="w-full h-full object-cover"
                                       style={{
                                         objectPosition: getCoverPositionStyle(categoryCoverModalTarget.coverImagePosition),
@@ -3139,25 +3407,27 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                               );
                             })}
                           </div>
-                        );
-                      })()
-                    )}
-                  </div>
+                        )}
+                      </div>
 
-                  {/* Footer */}
-                  <div className="flex items-center justify-between pt-2 border-t border-panel-border/60 shrink-0">
-                    <span className="text-[11px] text-text-muted">
-                      {t("Click any image to set/unset as folder cover", "画像をクリックしてフォルダーのカバーに設定/解除します")}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setCategoryCoverModalTarget(null)}
-                      className="px-5 py-2 text-xs font-mono font-bold bg-amber-500 hover:bg-amber-400 text-black border border-amber-400 shadow-md transition-all cursor-pointer"
-                    >
-                      {t("DONE", "完了")}
-                    </button>
-                  </div>
-                </div>
+                      {/* Footer */}
+                      <div className="flex items-center justify-between pt-2 border-t border-panel-border/60 shrink-0">
+                        <span className="text-[11px] text-text-muted">
+                          {coverBrowseDataset
+                            ? t("Click any image to set/unset as folder cover", "画像をクリックしてフォルダーのカバーに設定/解除します")
+                            : t("Browse subfolders and select a dataset to choose cover image", "サブフォルダーを辿ってセットを選択すると、その中の画像からカバーを選べます")}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={closeCategoryCoverModal}
+                          className="px-5 py-2 text-xs font-mono font-bold bg-amber-500 hover:bg-amber-400 text-black border border-amber-400 shadow-md transition-all cursor-pointer"
+                        >
+                          {t("DONE", "完了")}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               </motion.div>
             )}
           </AnimatePresence>
@@ -3189,8 +3459,8 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => setDatasetCoverModalTarget(null)}
-                      className="p-1.5 text-text-muted hover:text-text-primary hover:bg-panel-border/50 rounded transition-colors"
+                      onClick={closeDatasetCoverModal}
+                      className="p-1.5 text-text-muted hover:text-text-primary hover:bg-panel-border/50 rounded transition-colors cursor-pointer"
                     >
                       <X size={18} />
                     </button>
@@ -3215,7 +3485,7 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                         <button
                           type="button"
                           onClick={(e) => onCycleCoverPosition(datasetCoverModalTarget.id, e)}
-                          className="px-2.5 py-1.5 bg-root-bg border border-panel-border hover:border-accent text-text-primary hover:text-accent text-xs font-mono font-bold transition-colors flex items-center gap-1.5"
+                          className="px-2.5 py-1.5 bg-root-bg border border-panel-border hover:border-accent text-text-primary hover:text-accent text-xs font-mono font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
                           title={t("Cycle crop position", "トリミング表示位置切替")}
                         >
                           <span className="text-text-muted font-normal">POS:</span>
@@ -3239,7 +3509,7 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                           }
                         }}
                         className={cn(
-                          "px-3 py-1.5 text-xs font-mono border transition-colors flex items-center gap-1.5",
+                          "px-3 py-1.5 text-xs font-mono border transition-colors flex items-center gap-1.5 cursor-pointer",
                           !datasetCoverModalTarget.coverImageId
                             ? "bg-amber-500/20 border-amber-500 text-amber-400 font-bold"
                             : "border-panel-border text-text-muted hover:text-text-primary hover:border-text-muted bg-root-bg"
@@ -3275,8 +3545,8 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                     ) : (
                       (() => {
                         const filtered = datasetCoverSearchQuery.trim()
-                          ? datasetCoverCandidateImages.filter((img) =>
-                              img.name.toLowerCase().includes(datasetCoverSearchQuery.toLowerCase())
+                          ? datasetCoverCandidateImages.filter((item) =>
+                              item.image.name.toLowerCase().includes(datasetCoverSearchQuery.toLowerCase())
                             )
                           : datasetCoverCandidateImages;
 
@@ -3290,9 +3560,8 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
 
                         return (
                           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 p-1">
-                            {filtered.map((img) => {
+                            {filtered.map(({ image: img, url: imgUrl }) => {
                               const isCurrentCover = datasetCoverModalTarget.coverImageId === img.id;
-                              const imgUrl = img.data ? URL.createObjectURL(img.data) : "";
 
                               return (
                                 <div
@@ -3317,6 +3586,7 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                                     <img
                                       src={imgUrl}
                                       alt={img.name}
+                                      loading="lazy"
                                       className="w-full h-full object-cover"
                                       style={{
                                         objectPosition: getCoverPositionStyle(datasetCoverModalTarget.coverImagePosition),
@@ -3359,7 +3629,7 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                     </span>
                     <button
                       type="button"
-                      onClick={() => setDatasetCoverModalTarget(null)}
+                      onClick={closeDatasetCoverModal}
                       className="px-5 py-2 text-xs font-mono font-bold bg-amber-500 hover:bg-amber-400 text-black border border-amber-400 shadow-md transition-all cursor-pointer"
                     >
                       {t("DONE", "完了")}
