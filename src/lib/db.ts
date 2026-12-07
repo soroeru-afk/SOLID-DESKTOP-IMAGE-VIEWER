@@ -527,6 +527,90 @@ export async function updateCategoriesOrder(updates: { id: string; orderIndex: n
   await tx.done;
 }
 
+export async function updateImageDimensionsBatch(
+  updates: { id: string; width: number; height: number }[]
+) {
+  if (updates.length === 0) return;
+  const db = await initDB();
+  const tx = db.transaction(STORE_NAME_IMAGES, 'readwrite');
+  const store = tx.objectStore(STORE_NAME_IMAGES);
+  for (const { id, width, height } of updates) {
+    const img = await store.get(id);
+    if (img && (img.width !== width || img.height !== height)) {
+      img.width = width;
+      img.height = height;
+      await store.put(img);
+    }
+  }
+  await tx.done;
+}
+
+export interface ScannedImageMeta {
+  id: string;
+  datasetId: string;
+  width?: number;
+  height?: number;
+  hasDimensions: boolean;
+  isHidden?: boolean;
+}
+
+export async function scanImageSizesInScope(
+  targetDatasetIds: Set<string> | null
+): Promise<ScannedImageMeta[]> {
+  const db = await initDB();
+  const tx = db.transaction(STORE_NAME_IMAGES, 'readonly');
+  const store = tx.objectStore(STORE_NAME_IMAGES);
+  const results: ScannedImageMeta[] = [];
+
+  if (targetDatasetIds && targetDatasetIds.size <= 25) {
+    const index = store.index('by-dataset');
+    for (const dsId of targetDatasetIds) {
+      let cursor = await index.openCursor(dsId);
+      while (cursor) {
+        const v = cursor.value;
+        results.push({
+          id: v.id,
+          datasetId: v.datasetId,
+          width: v.width,
+          height: v.height,
+          hasDimensions: Boolean(v.width && v.height),
+          isHidden: v.isHidden,
+        });
+        cursor = await cursor.continue();
+      }
+    }
+  } else {
+    let cursor = await store.openCursor();
+    while (cursor) {
+      const v = cursor.value;
+      if (!targetDatasetIds || targetDatasetIds.has(v.datasetId)) {
+        results.push({
+          id: v.id,
+          datasetId: v.datasetId,
+          width: v.width,
+          height: v.height,
+          hasDimensions: Boolean(v.width && v.height),
+          isHidden: v.isHidden,
+        });
+      }
+      cursor = await cursor.continue();
+    }
+  }
+
+  await tx.done;
+  return results;
+}
+
+export async function getImagesByIds(ids: string[]): Promise<ImageRecord[]> {
+  if (ids.length === 0) return [];
+  const db = await initDB();
+  const tx = db.transaction(STORE_NAME_IMAGES, 'readonly');
+  const store = tx.objectStore(STORE_NAME_IMAGES);
+  const records = await Promise.all(ids.map((id) => store.get(id)));
+  await tx.done;
+  return records.filter((r): r is ImageRecord => Boolean(r));
+}
+
 export async function clearAll() {
   const db = await initDB();
   const tx = db.transaction([STORE_NAME_DATASETS, STORE_NAME_IMAGES, STORE_NAME_CATEGORIES], 'readwrite');

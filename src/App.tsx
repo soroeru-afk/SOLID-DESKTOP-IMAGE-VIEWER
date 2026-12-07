@@ -109,7 +109,16 @@ import {
   updateCategoriesOrder,
   updateDatasetsOrder,
   updateDatasetCategory,
+  updateImageDimensionsBatch,
+  scanImageSizesInScope,
+  getImagesByIds,
+  ScannedImageMeta,
 } from "./lib/db";
+import {
+  SizeFilterMode,
+  getSizeBucketKey,
+  buildSizeBuckets,
+} from "./lib/sizeUtils";
 import { FolderIconComponent, FOLDER_ICON_OPTIONS } from "./components/FolderIcon";
 import { Panel, SolidButton } from "./components/ui";
 import { CategoryTree } from "./components/CategoryTree";
@@ -251,7 +260,26 @@ interface LoadedImage extends ImageRecord {
   randomX: number;
   randomY: number;
   randomRotation: number;
+  hasDimensions?: boolean;
 }
+
+const measureBlobDimensions = (blob: Blob): Promise<{ width: number; height: number } | null> => {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const url = URL.createObjectURL(blob);
+    img.onload = () => {
+      const w = img.naturalWidth || img.width || 0;
+      const h = img.naturalHeight || img.height || 0;
+      URL.revokeObjectURL(url);
+      resolve(w > 0 && h > 0 ? { width: w, height: h } : null);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    img.src = url;
+  });
+};
 
 const formatBytes = (bytes: number) => {
   if (bytes === 0) return "0 B";
@@ -389,6 +417,52 @@ export default function App() {
   const [searchViewType, setSearchViewType] = useState<"card" | "list">("card");
   const [isSearching, setIsSearching] = useState<boolean>(false);
   const [searchResults, setSearchResults] = useState<LoadedImage[]>([]);
+
+  // Hybrid Size & Ratio Filter + Sectioned Grouping + Scope Size Extraction
+  const [sizeFilterMode, setSizeFilterMode] = useState<SizeFilterMode>(() => {
+    const saved = localStorage.getItem("app_size_filter_mode");
+    return saved === "pixel" ? "pixel" : "ratio";
+  });
+  const [sizeFilterValue, setSizeFilterValue] = useState<string>("all");
+  const [groupBySize, setGroupBySize] = useState<boolean>(() => {
+    return localStorage.getItem("app_group_by_size") === "true";
+  });
+  const [collapsedSizeGroups, setCollapsedSizeGroups] = useState<Set<string>>(new Set());
+  const [scopeScanResults, setScopeScanResults] = useState<ScannedImageMeta[] | null>(null);
+  const [scopeScanLabel, setScopeScanLabel] = useState<string>("");
+  const [isScanningScope, setIsScanningScope] = useState<boolean>(false);
+  const [isScopeExtractView, setIsScopeExtractView] = useState<boolean>(false);
+  const [isMeasuringUnknown, setIsMeasuringUnknown] = useState<boolean>(false);
+
+  useEffect(() => {
+    localStorage.setItem("app_size_filter_mode", sizeFilterMode);
+    setSizeFilterValue("all");
+  }, [sizeFilterMode]);
+
+  useEffect(() => {
+    localStorage.setItem("app_group_by_size", String(groupBySize));
+  }, [groupBySize]);
+
+  const pendingDimUpdatesRef = useRef<Map<string, { id: string; width: number; height: number }>>(new Map());
+  const dimFlushTimerRef = useRef<number | null>(null);
+  const dimScanSessionRef = useRef<number>(0);
+
+  const queueDimensionPersist = (id: string, width: number, height: number) => {
+    if (width <= 0 || height <= 0) return;
+    pendingDimUpdatesRef.current.set(id, { id, width, height });
+    if (dimFlushTimerRef.current !== null) {
+      window.clearTimeout(dimFlushTimerRef.current);
+    }
+    dimFlushTimerRef.current = window.setTimeout(() => {
+      const batch: { id: string; width: number; height: number }[] = [];
+      pendingDimUpdatesRef.current.forEach((v) => batch.push(v));
+      pendingDimUpdatesRef.current.clear();
+      dimFlushTimerRef.current = null;
+      if (batch.length > 0) {
+        updateImageDimensionsBatch(batch).catch(() => {});
+      }
+    }, 800);
+  };
 
   useEffect(() => {
     const total = datasets
@@ -811,6 +885,7 @@ export default function App() {
     else if (theme === "WHITE") color = "#ffffff";
     else if (theme === "LIGHT") color = "#e2e8f0";
     else if (theme === "LIGHT_GRAY") color = "#e3e3e3";
+    else if (theme === "COOL_GRAY") color = "#bfc9d6";
     else if (theme === "GRAY") color = "#c7c7c7";
     else if (theme === "PAPER") color = "#F2EFE6";
     else if (theme === "RED") color = "#0d0404";
@@ -2630,6 +2705,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    setIsScopeExtractView(false);
+    setScopeScanResults(null);
+    setScopeScanLabel("");
+    setSizeFilterValue("all");
+    setCollapsedSizeGroups(new Set());
     if (activeDatasetId) {
       setIsCategoryImagesView(false);
       loadImages(activeDatasetId);
@@ -2917,7 +2997,7 @@ function createPRNG(seed: number) {
   };
 }
 
-  const sortedImages = useMemo(() => {
+  const imagesBeforeSizeFilter = useMemo(() => {
     let filteredImages = images;
     if (showHiddenImages) {
       filteredImages = filteredImages.filter(img => img.isHidden);
@@ -2928,7 +3008,7 @@ function createPRNG(seed: number) {
       const q = searchQuery.toLowerCase();
       filteredImages = images.filter(img => img.name.toLowerCase().includes(q));
     }
-    
+
     if (orientationFilter !== "all") {
       filteredImages = filteredImages.filter(img => {
         const w = img.width || 1;
@@ -2940,6 +3020,17 @@ function createPRNG(seed: number) {
           return w > h * 1.1;
         }
       });
+    }
+    return filteredImages;
+  }, [images, searchQuery, orientationFilter, showHiddenImages]);
+
+  const sortedImages = useMemo(() => {
+    let filteredImages = imagesBeforeSizeFilter;
+
+    if (!isScopeExtractView && sizeFilterValue !== "all") {
+      filteredImages = filteredImages.filter(
+        (img) => getSizeBucketKey(img, sizeFilterMode) === sizeFilterValue
+      );
     }
 
     if (sortField === "random") {
@@ -2979,7 +3070,86 @@ function createPRNG(seed: number) {
       }
       return sortOrders[sortField] === "asc" ? comparison : -comparison;
     });
-  }, [images, sortField, sortOrders, randomSeed, searchQuery, orientationFilter, showHiddenImages]);
+  }, [imagesBeforeSizeFilter, isScopeExtractView, sizeFilterValue, sizeFilterMode, sortField, sortOrders, randomSeed]);
+
+  const filteredSearchResults = useMemo(() => {
+    let list = searchResults;
+    if (orientationFilter !== "all") {
+      list = list.filter((img) => {
+        const w = img.width || 1;
+        const h = img.height || 1;
+        return orientationFilter === "portrait" ? w <= h * 1.1 : w > h * 1.1;
+      });
+    }
+    if (sizeFilterValue !== "all") {
+      list = list.filter((img) => getSizeBucketKey(img, sizeFilterMode) === sizeFilterValue);
+    }
+    return list;
+  }, [searchResults, orientationFilter, sizeFilterValue, sizeFilterMode]);
+
+  const availableSizeBuckets = useMemo(() => {
+    if (scopeScanResults !== null) {
+      let metaList = scopeScanResults.filter((m) => (showHiddenImages ? m.isHidden : !m.isHidden));
+      if (orientationFilter !== "all") {
+        metaList = metaList.filter((m) => {
+          if (!m.hasDimensions || !m.width || !m.height) return false;
+          return orientationFilter === "portrait" ? m.width <= m.height * 1.1 : m.width > m.height * 1.1;
+        });
+      }
+      return buildSizeBuckets(metaList, sizeFilterMode);
+    }
+    if (searchQuery.trim()) {
+      let list = searchResults;
+      if (orientationFilter !== "all") {
+        list = list.filter((img) => {
+          const w = img.width || 1;
+          const h = img.height || 1;
+          return orientationFilter === "portrait" ? w <= h * 1.1 : w > h * 1.1;
+        });
+      }
+      return buildSizeBuckets(list, sizeFilterMode);
+    }
+    return buildSizeBuckets(imagesBeforeSizeFilter, sizeFilterMode);
+  }, [scopeScanResults, showHiddenImages, orientationFilter, sizeFilterMode, searchQuery, searchResults, imagesBeforeSizeFilter]);
+
+  const isSizeGroupedActive =
+    groupBySize &&
+    sizeFilterValue === "all" &&
+    !searchQuery.trim() &&
+    viewMode !== "free" &&
+    (activeDatasetId !== null || isCategoryImagesView || isScopeExtractView);
+
+  const sizeGroupedSections = useMemo(() => {
+    if (!isSizeGroupedActive || sortedImages.length === 0) return [];
+    const grouped = new Map<string, LoadedImage[]>();
+    for (const img of sortedImages) {
+      const k = getSizeBucketKey(img, sizeFilterMode);
+      const arr = grouped.get(k);
+      if (arr) arr.push(img);
+      else grouped.set(k, [img]);
+    }
+    const orderedBuckets = buildSizeBuckets(sortedImages, sizeFilterMode);
+    const availableWidth = containerWidth - 32 - 16;
+    const colsCount = Math.max(
+      1,
+      Math.floor((availableWidth + gridGap) / (itemScale + gridGap)),
+    );
+
+    return orderedBuckets
+      .map((bucket) => {
+        const items = grouped.get(bucket.key) || [];
+        const columns: LoadedImage[][] =
+          viewMode === "grid-ma"
+            ? (() => {
+                const cols: LoadedImage[][] = Array.from({ length: colsCount }, () => []);
+                items.forEach((img, idx) => cols[idx % colsCount].push(img));
+                return cols;
+              })()
+            : [];
+        return { bucket, items, columns };
+      })
+      .filter((sec) => sec.items.length > 0);
+  }, [isSizeGroupedActive, sortedImages, sizeFilterMode, containerWidth, gridGap, itemScale, viewMode]);
 
   // SCATTER (スケーター) モード時の軽量化サンプリング (10枚〜100枚の上限可変設定 & シード固定シャッフル)
   const scatterImages = useMemo(() => {
@@ -3080,10 +3250,85 @@ function createPRNG(seed: number) {
     return null;
   };
 
+  const runBackgroundDimensionScan = (dbImages: ImageRecord[]) => {
+    const session = ++dimScanSessionRef.current;
+    const unanalyzed = dbImages.filter((img) => !img.width || !img.height);
+    if (unanalyzed.length === 0) return;
+
+    const BATCH_SIZE = 15;
+    let cursor = 0;
+
+    const processNextBatch = () => {
+      if (dimScanSessionRef.current !== session) return;
+      const chunk = unanalyzed.slice(cursor, cursor + BATCH_SIZE);
+      if (chunk.length === 0) return;
+      cursor += BATCH_SIZE;
+
+      setTimeout(async () => {
+        if (dimScanSessionRef.current !== session) return;
+        const resolvedUpdates: { id: string; width: number; height: number }[] = [];
+        await Promise.all(
+          chunk.map(async (img) => {
+            try {
+              const dims = await measureBlobDimensions(img.data);
+              if (dims) {
+                resolvedUpdates.push({ id: img.id, width: dims.width, height: dims.height });
+              }
+            } catch {}
+          })
+        );
+
+        if (dimScanSessionRef.current !== session) return;
+        if (resolvedUpdates.length > 0) {
+          const updateMap = new Map(resolvedUpdates.map((u) => [u.id, u]));
+          setImages((prev) =>
+            prev.map((item) => {
+              const u = updateMap.get(item.id);
+              return u ? { ...item, width: u.width, height: u.height, hasDimensions: true } : item;
+            })
+          );
+          updateImageDimensionsBatch(resolvedUpdates).catch(() => {});
+        }
+
+        if (cursor < unanalyzed.length && dimScanSessionRef.current === session) {
+          processNextBatch();
+        }
+      }, 120);
+    };
+
+    processNextBatch();
+  };
+
+  const mapDbRecordToLoadedImage = (img: ImageRecord, zeroRandom = false): LoadedImage => {
+    const isAlphaFormat =
+      img.type?.includes("png") ||
+      img.type?.includes("gif") ||
+      img.type?.includes("webp") ||
+      img.type?.includes("svg") ||
+      img.name?.toLowerCase().endsWith(".png") ||
+      img.name?.toLowerCase().endsWith(".gif") ||
+      img.name?.toLowerCase().endsWith(".webp") ||
+      img.name?.toLowerCase().endsWith(".svg");
+    const autoBg = img.autoBg ?? (isAlphaFormat ? "checkerboard" : "white");
+    const hasDimensions = Boolean(img.width && img.height && img.width > 0 && img.height > 0);
+    return {
+      ...img,
+      url: URL.createObjectURL(img.data),
+      randomX: zeroRandom ? 0 : Math.random() * 80 - 40,
+      randomY: zeroRandom ? 0 : Math.random() * 80 - 40,
+      randomRotation: zeroRandom ? 0 : Math.random() * scatterRotationRange * 2 - scatterRotationRange,
+      autoBg,
+      width: img.width || 300,
+      height: img.height || 300,
+      hasDimensions,
+    };
+  };
+
   const loadImagesForCategory = async (catId: string) => {
     setActiveCategoryId(catId);
     setActiveDatasetId(null);
     setIsCategoryImagesView(true);
+    setIsScopeExtractView(false);
     setIsLoading(true);
     try {
       const dsIds = getAllDatasetIdsInCategory(catId);
@@ -3095,29 +3340,9 @@ function createPRNG(seed: number) {
 
       images.forEach((img) => URL.revokeObjectURL(img.url));
 
-      const loaded = allDbImages.map((img) => {
-        const isAlphaFormat =
-          img.type?.includes("png") ||
-          img.type?.includes("gif") ||
-          img.type?.includes("webp") ||
-          img.type?.includes("svg") ||
-          img.name?.toLowerCase().endsWith(".png") ||
-          img.name?.toLowerCase().endsWith(".gif") ||
-          img.name?.toLowerCase().endsWith(".webp") ||
-          img.name?.toLowerCase().endsWith(".svg");
-        const autoBg = img.autoBg ?? (isAlphaFormat ? "checkerboard" : "white");
-        return {
-          ...img,
-          url: URL.createObjectURL(img.data),
-          randomX: Math.random() * 80 - 40,
-          randomY: Math.random() * 80 - 40,
-          randomRotation: (Math.random() * scatterRotationRange * 2) - scatterRotationRange,
-          autoBg,
-          width: img.width || 300,
-          height: img.height || 300,
-        };
-      });
+      const loaded = allDbImages.map((img) => mapDbRecordToLoadedImage(img));
       setImages(loaded);
+      runBackgroundDimensionScan(allDbImages);
     } catch (e) {
       console.error(e);
     } finally {
@@ -3182,56 +3407,169 @@ function createPRNG(seed: number) {
       // Revoke old URLs
       images.forEach((img) => URL.revokeObjectURL(img.url));
 
-      const loaded = dbImages.map((img) => {
-        const isAlphaFormat =
-          img.type?.includes("png") ||
-          img.type?.includes("gif") ||
-          img.type?.includes("webp") ||
-          img.type?.includes("svg") ||
-          img.name?.toLowerCase().endsWith(".png") ||
-          img.name?.toLowerCase().endsWith(".gif") ||
-          img.name?.toLowerCase().endsWith(".webp") ||
-          img.name?.toLowerCase().endsWith(".svg");
-        const autoBg = img.autoBg ?? (isAlphaFormat ? "checkerboard" : "white");
-        return {
-          ...img,
-          url: URL.createObjectURL(img.data),
-          randomX: Math.random() * 80 - 40,
-          randomY: Math.random() * 80 - 40,
-          randomRotation: (Math.random() * scatterRotationRange * 2) - scatterRotationRange,
-          autoBg,
-          width: img.width || 300,
-          height: img.height || 300,
-        };
-      });
+      const loaded = dbImages.map((img) => mapDbRecordToLoadedImage(img));
 
       setImages(loaded);
       setIsLoading(false);
-
-      // 非同期バックグラウンド処理（UIロード完了後に重くならない範囲でメタデータ保存）
-      setTimeout(() => {
-        const unanalyzed = dbImages.filter((img) => !img.width || !img.height);
-        if (unanalyzed.length > 0) {
-          Promise.all(
-            unanalyzed.slice(0, 20).map(async (img) => {
-              try {
-                const meta = await analyzeImageBlob(img.data);
-                await storeImages([
-                  {
-                    ...img,
-                    autoBg: img.autoBg || meta.bg,
-                    width: img.width || meta.width,
-                    height: img.height || meta.height,
-                  },
-                ]);
-              } catch {}
-            })
-          ).catch(() => {});
-        }
-      }, 100);
+      runBackgroundDimensionScan(dbImages);
     } catch (e) {
       console.error(e);
       setIsLoading(false);
+    }
+  };
+
+  const getTargetDatasetIdsForScope = (scope: "all" | "sub" | "direct"): Set<string> | null => {
+    if (scope === "sub") {
+      if (activeCategoryId) {
+        return new Set(getAllDatasetIdsInCategory(activeCategoryId));
+      }
+      if (activeDatasetId) {
+        return new Set([activeDatasetId]);
+      }
+      return null;
+    }
+    if (scope === "direct") {
+      if (activeDatasetId) {
+        return new Set([activeDatasetId]);
+      }
+      if (activeCategoryId) {
+        return new Set(datasets.filter((d) => d.categoryId === activeCategoryId).map((d) => d.id));
+      }
+      return new Set(datasets.filter((d) => !d.categoryId).map((d) => d.id));
+    }
+    return null;
+  };
+
+  const getScopeDisplayLabel = (scope: "all" | "sub" | "direct"): string => {
+    if (scope === "all") return t("ALL DATA", "ALL DATA (全階層)");
+    if (scope === "sub") {
+      const catName = activeCategoryId ? categories.find((c) => c.id === activeCategoryId)?.name : null;
+      const dsName = activeDatasetId ? datasets.find((d) => d.id === activeDatasetId)?.name : null;
+      return catName
+        ? `${t("SUBTREE", "配下全体")}: ${catName}`
+        : dsName
+        ? `${t("DATASET", "セット")}: ${dsName}`
+        : t("ALL DATA", "ALL DATA");
+    }
+    if (activeDatasetId) {
+      return `${t("DIRECT", "直下")}: ${datasets.find((d) => d.id === activeDatasetId)?.name || ""}`;
+    }
+    if (activeCategoryId) {
+      return `${t("DIRECT", "直下")}: ${categories.find((c) => c.id === activeCategoryId)?.name || ""}`;
+    }
+    return `${t("DIRECT", "直下")}: ALL DATA`;
+  };
+
+  const executeSizeScopeScan = async (scope: "all" | "sub" | "direct" = searchScope) => {
+    setIsScanningScope(true);
+    try {
+      const targetDatasetIds = getTargetDatasetIdsForScope(scope);
+      const scanned = await scanImageSizesInScope(targetDatasetIds);
+      setScopeScanResults(scanned);
+      setScopeScanLabel(getScopeDisplayLabel(scope));
+      setSizeFilterValue("all");
+    } catch (err) {
+      console.error("Size scope scan failed", err);
+    } finally {
+      setIsScanningScope(false);
+    }
+  };
+
+  const extractSizeFromScope = async (bucketKey: string) => {
+    if (!scopeScanResults) return;
+    setSizeFilterValue(bucketKey);
+
+    let metaList = scopeScanResults.filter((m) => (showHiddenImages ? m.isHidden : !m.isHidden));
+    if (orientationFilter !== "all") {
+      metaList = metaList.filter((m) => {
+        if (!m.hasDimensions || !m.width || !m.height) return false;
+        return orientationFilter === "portrait" ? m.width <= m.height * 1.1 : m.width > m.height * 1.1;
+      });
+    }
+
+    const matchingMeta =
+      bucketKey === "all"
+        ? metaList
+        : metaList.filter((m) => getSizeBucketKey(m, sizeFilterMode) === bucketKey);
+
+    setIsLoading(true);
+    try {
+      const ids = matchingMeta.map((m) => m.id);
+      const records = await getImagesByIds(ids);
+
+      images.forEach((img) => URL.revokeObjectURL(img.url));
+      const loaded = records.map((img) => mapDbRecordToLoadedImage(img));
+
+      if (searchQuery.trim()) {
+        clearSearch();
+      }
+      setIsScopeExtractView(true);
+      setImages(loaded);
+      pendingResetToTopRef.current = true;
+      resetViewScrollToTop();
+    } catch (err) {
+      console.error("Extract size from scope failed", err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const measureUnknownDimensionsInScope = async () => {
+    if (!scopeScanResults || isMeasuringUnknown) return;
+    const unknownIds = scopeScanResults.filter((m) => !m.hasDimensions).map((m) => m.id);
+    if (unknownIds.length === 0) return;
+
+    setIsMeasuringUnknown(true);
+    try {
+      const BATCH_SIZE = 20;
+      for (let i = 0; i < unknownIds.length; i += BATCH_SIZE) {
+        const batchIds = unknownIds.slice(i, i + BATCH_SIZE);
+        const records = await getImagesByIds(batchIds);
+        const updates: { id: string; width: number; height: number }[] = [];
+
+        await Promise.all(
+          records.map(async (rec) => {
+            const dims = await measureBlobDimensions(rec.data);
+            if (dims) {
+              updates.push({ id: rec.id, width: dims.width, height: dims.height });
+            }
+          })
+        );
+
+        if (updates.length > 0) {
+          await updateImageDimensionsBatch(updates);
+          const updateMap = new Map(updates.map((u) => [u.id, u]));
+          setScopeScanResults((prev) =>
+            prev
+              ? prev.map((m) => {
+                  const u = updateMap.get(m.id);
+                  return u ? { ...m, width: u.width, height: u.height, hasDimensions: true } : m;
+                })
+              : null
+          );
+        }
+      }
+    } catch (err) {
+      console.error("Measure unknown dimensions failed", err);
+    } finally {
+      setIsMeasuringUnknown(false);
+    }
+  };
+
+  const exitScopeExtract = () => {
+    setScopeScanResults(null);
+    setScopeScanLabel("");
+    setSizeFilterValue("all");
+    if (isScopeExtractView) {
+      setIsScopeExtractView(false);
+      if (activeDatasetId) {
+        loadImages(activeDatasetId);
+      } else if (activeCategoryId && isCategoryImagesView) {
+        loadImagesForCategory(activeCategoryId);
+      } else {
+        images.forEach((img) => URL.revokeObjectURL(img.url));
+        setImages([]);
+      }
     }
   };
 
@@ -3247,19 +3585,7 @@ function createPRNG(seed: number) {
       const keywords = trimmed.toLowerCase().split(/[\s　]+/).filter(Boolean);
 
       // 検索対象データセットID
-      let targetDatasetIds: Set<string> | null = null;
-      if (scope === "sub" && activeCategoryId) {
-        const dsIds = getAllDatasetIdsInCategory(activeCategoryId);
-        targetDatasetIds = new Set(dsIds);
-      } else if (scope === "direct") {
-        if (activeDatasetId) {
-          targetDatasetIds = new Set([activeDatasetId]);
-        } else if (activeCategoryId) {
-          targetDatasetIds = new Set(datasets.filter((d) => d.categoryId === activeCategoryId).map((d) => d.id));
-        } else {
-          targetDatasetIds = new Set(datasets.filter((d) => !d.categoryId).map((d) => d.id));
-        }
-      }
+      const targetDatasetIds = getTargetDatasetIdsForScope(scope);
 
       const allDbImages = await getAllImages();
       const dsMap = new Map<string, DatasetRecord>(datasets.map((d) => [d.id, d]));
@@ -3278,28 +3604,7 @@ function createPRNG(seed: number) {
       // 古い検索URLの解放
       searchResults.forEach((img) => URL.revokeObjectURL(img.url));
 
-      const loadedList: LoadedImage[] = matched.map((img) => {
-        const isAlphaFormat =
-          img.type?.includes("png") ||
-          img.type?.includes("gif") ||
-          img.type?.includes("webp") ||
-          img.type?.includes("svg") ||
-          img.name?.toLowerCase().endsWith(".png") ||
-          img.name?.toLowerCase().endsWith(".gif") ||
-          img.name?.toLowerCase().endsWith(".webp") ||
-          img.name?.toLowerCase().endsWith(".svg");
-        const autoBg = img.autoBg ?? (isAlphaFormat ? "checkerboard" : "white");
-        return {
-          ...img,
-          url: URL.createObjectURL(img.data),
-          randomX: 0,
-          randomY: 0,
-          randomRotation: 0,
-          autoBg,
-          width: img.width || 300,
-          height: img.height || 300,
-        };
-      });
+      const loadedList: LoadedImage[] = matched.map((img) => mapDbRecordToLoadedImage(img, true));
 
       setSearchResults(loadedList);
       setSearchQuery(trimmed);
@@ -6434,10 +6739,13 @@ Images imported: ${importedImages}`);
               onLoad={(e) => {
                 const nw = e.currentTarget.naturalWidth;
                 const nh = e.currentTarget.naturalHeight;
-                if (nw > 0 && nh > 0 && (!img.width || !img.height || img.width !== nw || img.height !== nh)) {
+                if (nw > 0 && nh > 0 && (!img.hasDimensions || !img.width || !img.height || img.width !== nw || img.height !== nh)) {
                   setImages((prev) =>
-                    prev.map((item) => (item.id === img.id ? { ...item, width: nw, height: nh } : item))
+                    prev.map((item) =>
+                      item.id === img.id ? { ...item, width: nw, height: nh, hasDimensions: true } : item
+                    )
                   );
+                  queueDimensionPersist(img.id, nw, nh);
                 }
               }}
               className={cn(
@@ -9638,7 +9946,7 @@ Images imported: ${importedImages}`);
           >
             {/* Top Fixed Opaque Breadcrumb Bar for ALL Views (Folder Explorer, Category Images, and Dataset) */}
             {(() => {
-              const isExplorer = activeDatasetId === null && !isCategoryImagesView;
+              const isExplorer = activeDatasetId === null && !isCategoryImagesView && !isScopeExtractView;
               const currentDataset = activeDatasetId ? datasets.find((d) => d.id === activeDatasetId) : null;
               const currentCatId = isCategoryImagesView ? activeCategoryId : (currentDataset?.categoryId || activeCategoryId || null);
               const breadcrumbs = getCategoryBreadcrumbs(currentCatId);
@@ -9656,6 +9964,10 @@ Images imported: ${importedImages}`);
                         pendingScrollRestoreRef.current = null;
                         pendingResetToTopRef.current = true;
                         resetViewScrollToTop();
+                        setIsScopeExtractView(false);
+                        setScopeScanResults(null);
+                        setScopeScanLabel("");
+                        setSizeFilterValue("all");
                         setActiveDatasetId(null);
                         setActiveCategoryId(null);
                         setIsCategoryImagesView(false);
@@ -9675,7 +9987,7 @@ Images imported: ${importedImages}`);
                       }}
                       className={cn(
                         "flex items-center gap-1.5 px-2.5 py-1 rounded transition-all tracking-wide border cursor-pointer",
-                        breadcrumbs.length === 0 && !currentDataset && !isCategoryImagesView
+                        breadcrumbs.length === 0 && !currentDataset && !isCategoryImagesView && !isScopeExtractView
                           ? "bg-accent/15 text-accent font-bold border-accent/40 shadow-xs"
                           : "border-transparent text-text-secondary hover:text-text-primary hover:bg-panel-border/50"
                       )}
@@ -9687,7 +9999,7 @@ Images imported: ${importedImages}`);
 
                     {/* Category Chain */}
                     {breadcrumbs.map((cat, idx) => {
-                      const isCurrentActiveFolder = !currentDataset && !isCategoryImagesView && cat.id === activeCategoryId;
+                      const isCurrentActiveFolder = !currentDataset && !isCategoryImagesView && !isScopeExtractView && cat.id === activeCategoryId;
                       return (
                         <React.Fragment key={cat.id}>
                           <ChevronRight size={14} className="text-text-muted" />
@@ -9697,6 +10009,10 @@ Images imported: ${importedImages}`);
                               pendingScrollRestoreRef.current = null;
                               pendingResetToTopRef.current = true;
                               resetViewScrollToTop();
+                              setIsScopeExtractView(false);
+                              setScopeScanResults(null);
+                              setScopeScanLabel("");
+                              setSizeFilterValue("all");
                               setActiveDatasetId(null);
                               setActiveCategoryId(cat.id);
                               setIsCategoryImagesView(false);
@@ -9750,12 +10066,24 @@ Images imported: ${importedImages}`);
                     )}
 
                     {/* Active Folder All-Images View Crumb */}
-                    {isCategoryImagesView && (
+                    {isCategoryImagesView && !isScopeExtractView && (
                       <>
                         <ChevronRight size={14} className="text-text-muted" />
                         <div className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-accent/15 text-accent font-bold border border-accent/40 shadow-xs">
                           <span className="text-[11px] font-mono">
                             {t("FOLDER ALL IMAGES", "フォルダ内全画像")}: {sortedImages.length} {t("IMAGES", "枚")}
+                          </span>
+                        </div>
+                      </>
+                    )}
+
+                    {/* Active Scope Size Extract View Crumb */}
+                    {isScopeExtractView && (
+                      <>
+                        <ChevronRight size={14} className="text-text-muted" />
+                        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-accent/15 text-accent font-bold border border-accent/40 shadow-xs">
+                          <span className="text-[11px] font-mono tabular-nums">
+                            {t("SIZE EXTRACT", "サイズ抽出")}: {scopeScanLabel} ({sortedImages.length} {t("IMAGES", "枚")})
                           </span>
                         </div>
                       </>
@@ -9835,6 +10163,10 @@ Images imported: ${importedImages}`);
                             pendingScrollRestoreRef.current = null;
                             pendingResetToTopRef.current = true;
                             resetViewScrollToTop();
+                            setIsScopeExtractView(false);
+                            setScopeScanResults(null);
+                            setScopeScanLabel("");
+                            setSizeFilterValue("all");
                             setActiveDatasetId(null);
                             setIsCategoryImagesView(false);
                           }}
@@ -9906,15 +10238,16 @@ Images imported: ${importedImages}`);
                 )}
               </div>
 
-              {/* 下段: 検索範囲選択 (ALL DATA / 配下全体 / 直下のみ) */}
+              {/* 下段: 検索範囲選択 (ALL DATA / 配下全体 / 直下のみ) + 範囲サイズ抽出 */}
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-text-muted font-bold mr-1">{t("Search Scope:", "検索範囲:")}</span>
                   <button
                     type="button"
                     onClick={() => {
                       setSearchScope("all");
                       if (searchQuery) executeSearch(searchInput, "all");
+                      if (scopeScanResults !== null) executeSizeScopeScan("all");
                     }}
                     className={cn(
                       "px-2.5 py-1 rounded-xs border font-bold transition-colors cursor-pointer",
@@ -9931,6 +10264,7 @@ Images imported: ${importedImages}`);
                     onClick={() => {
                       setSearchScope("sub");
                       if (searchQuery) executeSearch(searchInput, "sub");
+                      if (scopeScanResults !== null) executeSizeScopeScan("sub");
                     }}
                     className={cn(
                       "px-2.5 py-1 rounded-xs border font-bold transition-colors cursor-pointer",
@@ -9947,6 +10281,7 @@ Images imported: ${importedImages}`);
                     onClick={() => {
                       setSearchScope("direct");
                       if (searchQuery) executeSearch(searchInput, "direct");
+                      if (scopeScanResults !== null) executeSizeScopeScan("direct");
                     }}
                     className={cn(
                       "px-2.5 py-1 rounded-xs border font-bold transition-colors cursor-pointer",
@@ -9957,17 +10292,207 @@ Images imported: ${importedImages}`);
                   >
                     {t("Direct Only", "直下のみ")}
                   </button>
+
+                  <div className="h-4 w-[1px] bg-panel-border/70 mx-0.5 hidden sm:block" />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (scopeScanResults !== null) {
+                        exitScopeExtract();
+                      } else {
+                        executeSizeScopeScan(searchScope);
+                      }
+                    }}
+                    disabled={isScanningScope}
+                    className={cn(
+                      "px-2.5 py-1 rounded-xs border font-bold transition-colors cursor-pointer flex items-center gap-1.5",
+                      scopeScanResults !== null
+                        ? "border-accent bg-accent/20 text-accent shadow-xs"
+                        : "border-panel-border bg-root-bg text-text-secondary hover:text-accent hover:border-accent"
+                    )}
+                    title={t(
+                      "Scan image sizes & ratios in the selected scope without loading full image data",
+                      "選択中の検索範囲にある画像のサイズ・比率を軽量スキャンして抽出ボタンを表示"
+                    )}
+                  >
+                    {isScanningScope ? (
+                      <RefreshCw size={11} className="animate-spin" />
+                    ) : (
+                      <Layers size={11} />
+                    )}
+                    <span>
+                      {scopeScanResults !== null
+                        ? t("CLOSE SIZE SCAN", "範囲サイズ抽出中 (解除)")
+                        : t("SIZE EXTRACT (SCOPE)", "範囲サイズ抽出")}
+                    </span>
+                  </button>
                 </div>
 
                 {/* 現在の位置情報 */}
-                <div className="text-text-muted text-[10px] truncate max-w-[280px]">
-                  {activeDatasetId
+                <div className="text-text-muted text-[10px] truncate max-w-[300px] tabular-nums">
+                  {isScopeExtractView
+                    ? `[抽出表示: ${scopeScanLabel}${sizeFilterValue !== "all" ? ` · ${sizeFilterValue}` : ""}]`
+                    : activeDatasetId
                     ? `[セット: ${datasets.find((d) => d.id === activeDatasetId)?.name || ""}]`
                     : activeCategoryId
                     ? `[フォルダー: ${categories.find((c) => c.id === activeCategoryId)?.name || ""}]`
                     : `[ルート: ALL DATA]`}
                 </div>
               </div>
+
+              {/* サイズ・比率フィルター & 段差なしグループ分けバー */}
+              {(activeDatasetId !== null ||
+                isCategoryImagesView ||
+                isScopeExtractView ||
+                scopeScanResults !== null ||
+                Boolean(searchQuery.trim())) &&
+                availableSizeBuckets.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-panel-border/60 text-[10px]">
+                    {/* モード切替: 比率 (RATIO) / ピクセル (PIXEL) */}
+                    <div className="flex items-center border border-panel-border bg-root-bg rounded-[2px] overflow-hidden shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setSizeFilterMode("ratio")}
+                        className={cn(
+                          "px-2 py-1 font-bold uppercase tracking-wider transition-colors cursor-pointer border-r border-panel-border",
+                          sizeFilterMode === "ratio"
+                            ? "bg-accent/20 text-accent"
+                            : "text-text-muted hover:text-text-primary"
+                        )}
+                        title={t("Group by Aspect Ratio (e.g. 16:9, 1:1, 9:7)", "縦横比でまとめる（同比率なら解像度が違っても段差なし）")}
+                      >
+                        {t("RATIO", "比率")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSizeFilterMode("pixel")}
+                        className={cn(
+                          "px-2 py-1 font-bold uppercase tracking-wider transition-colors cursor-pointer",
+                          sizeFilterMode === "pixel"
+                            ? "bg-accent/20 text-accent"
+                            : "text-text-muted hover:text-text-primary"
+                        )}
+                        title={t("Group by Exact Pixel Dimensions (e.g. 1152×896)", "ピクセル解像度（幅×高さ）で厳密に分ける")}
+                      >
+                        {t("PIXEL", "解像度")}
+                      </button>
+                    </div>
+
+                    {/* 段差なしグループ分けトグル (1画面内でサイズごとに区切る) */}
+                    {!searchQuery.trim() && viewMode !== "free" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGroupBySize((prev) => !prev);
+                          if (sizeFilterValue !== "all") {
+                            setSizeFilterValue("all");
+                          }
+                        }}
+                        className={cn(
+                          "px-2 py-1 rounded-[2px] border font-bold transition-colors cursor-pointer shrink-0 flex items-center gap-1",
+                          isSizeGroupedActive
+                            ? "border-accent bg-accent text-accent-text shadow-xs"
+                            : "border-panel-border bg-root-bg text-text-secondary hover:text-text-primary hover:border-accent"
+                        )}
+                        title={t(
+                          "Split page into sections by size/ratio so Masonry has no jagged height gaps",
+                          "同じサイズ/比率ごとに区切って1ページに表示（Masonryの段差を解消）"
+                        )}
+                      >
+                        <LayoutGrid size={11} />
+                        <span>{t("SPLIT BY SIZE", "サイズ別区切り")}</span>
+                      </button>
+                    )}
+
+                    <div className="h-4 w-[1px] bg-panel-border/70 mx-0.5 shrink-0" />
+
+                    {/* 抽出サイズ・比率ボタン群 */}
+                    <div className="flex flex-wrap items-center gap-1 flex-1 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (scopeScanResults !== null && isScopeExtractView) {
+                            extractSizeFromScope("all");
+                          } else {
+                            setSizeFilterValue("all");
+                          }
+                        }}
+                        className={cn(
+                          "px-2 py-0.5 rounded-[2px] border font-bold transition-colors cursor-pointer tabular-nums flex items-center gap-1",
+                          sizeFilterValue === "all" && !isScopeExtractView
+                            ? "border-accent bg-accent/20 text-accent"
+                            : sizeFilterValue === "all" && isScopeExtractView
+                            ? "border-accent bg-accent/20 text-accent"
+                            : "border-panel-border bg-root-bg text-text-secondary hover:text-text-primary hover:border-text-muted"
+                        )}
+                      >
+                        <span>ALL</span>
+                        <span className="opacity-75">
+                          ({availableSizeBuckets.reduce((acc, b) => acc + b.count, 0)})
+                        </span>
+                      </button>
+
+                      {availableSizeBuckets.map((bucket) => {
+                        const isActive = sizeFilterValue === bucket.key;
+                        return (
+                          <button
+                            key={bucket.key}
+                            type="button"
+                            onClick={() => {
+                              if (scopeScanResults !== null) {
+                                extractSizeFromScope(bucket.key);
+                              } else {
+                                setSizeFilterValue((prev) => (prev === bucket.key ? "all" : bucket.key));
+                              }
+                            }}
+                            className={cn(
+                              "px-2 py-0.5 rounded-[2px] border transition-colors cursor-pointer tabular-nums flex items-center gap-1.5",
+                              isActive
+                                ? "border-accent bg-accent/20 text-accent font-bold shadow-xs"
+                                : "border-panel-border bg-root-bg text-text-secondary hover:text-text-primary hover:border-accent/60"
+                            )}
+                            title={
+                              bucket.subLabel
+                                ? `${bucket.label} (${bucket.subLabel}) - ${bucket.count} ${t("images", "枚")}`
+                                : `${bucket.label} - ${bucket.count} ${t("images", "枚")}`
+                            }
+                          >
+                            <span className="font-bold">{bucket.label}</span>
+                            {bucket.subLabel && (
+                              <span className="text-[9px] text-text-muted hidden xl:inline">
+                                {bucket.subLabel}
+                              </span>
+                            )}
+                            <span className="text-[9px] opacity-80">({bucket.count})</span>
+                          </button>
+                        );
+                      })}
+
+                      {/* 範囲スキャン時に未計測画像がある場合のみ、任意解析ボタンを表示 */}
+                      {scopeScanResults !== null &&
+                        availableSizeBuckets.some((b) => b.isUnknown) && (
+                          <button
+                            type="button"
+                            onClick={measureUnknownDimensionsInScope}
+                            disabled={isMeasuringUnknown}
+                            className="px-2 py-0.5 rounded-[2px] border border-panel-border bg-panel-bg hover:border-accent text-text-muted hover:text-accent transition-colors cursor-pointer tabular-nums flex items-center gap-1 ml-1"
+                            title={t(
+                              "Measure uncached image dimensions in this scope",
+                              "未計測画像のサイズを読み取ってデータベースに保存"
+                            )}
+                          >
+                            {isMeasuringUnknown && <RefreshCw size={10} className="animate-spin" />}
+                            <span>
+                              {isMeasuringUnknown
+                                ? t("MEASURING...", "計測中...")
+                                : t("MEASURE UNANALYZED", "未計測を解析")}
+                            </span>
+                          </button>
+                        )}
+                    </div>
+                  </div>
+                )}
             </div>
 
             <div
@@ -10113,7 +10638,7 @@ Images imported: ${importedImages}`);
                         }
                       >();
 
-                      searchResults.forEach((img) => {
+                      filteredSearchResults.forEach((img) => {
                         const ds = datasets.find((d) => d.id === img.datasetId);
                         const dsName = ds?.name || "UNCLASSIFIED";
                         const cat = ds?.categoryId ? categories.find((c) => c.id === ds.categoryId) : null;
@@ -10256,7 +10781,7 @@ Images imported: ${importedImages}`);
                                 <div className="flex items-center gap-1.5 font-bold text-text-primary">
                                   <Search size={14} className="text-accent shrink-0" />
                                   <span>{t("SEARCH RESULTS", "検索結果")}</span>
-                                  <span className="text-accent font-bold tabular-nums">({searchResults.length} {t("items", "件")})</span>
+                                  <span className="text-accent font-bold tabular-nums">({filteredSearchResults.length} {t("items", "件")})</span>
                                 </div>
 
                                 <button
@@ -10345,7 +10870,7 @@ Images imported: ${importedImages}`);
                               <RefreshCw size={16} className="animate-spin mr-2 text-accent" />
                               <span>{t("SEARCHING DATABASE...", "検索中...")}</span>
                             </div>
-                          ) : searchResults.length === 0 ? (
+                          ) : filteredSearchResults.length === 0 ? (
                             /* 一致なしステート */
                             <div className="flex flex-col items-center justify-center p-16 text-text-muted text-xs gap-2 border border-panel-border/50 bg-panel-bg/30 rounded-xs">
                               <Search size={32} className="opacity-30 text-accent mb-2" />
@@ -10407,11 +10932,11 @@ Images imported: ${importedImages}`);
                             /* 全件一覧表示 */
                             searchViewType === "card" ? (
                               <div className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-3 w-full">
-                                {searchResults.map((img) => renderCard(img))}
+                                {filteredSearchResults.map((img) => renderCard(img))}
                               </div>
                             ) : (
                               <div className="flex flex-col gap-1.5 w-full">
-                                {searchResults.map((img) => renderListItem(img))}
+                                {filteredSearchResults.map((img) => renderListItem(img))}
                               </div>
                             )
                           )}
@@ -10420,7 +10945,7 @@ Images imported: ${importedImages}`);
                     }
 
                     // 1. Home / Folder Explorer View
-                    if (activeDatasetId === null && !isCategoryImagesView) {
+                    if (activeDatasetId === null && !isCategoryImagesView && !isScopeExtractView) {
                       return (
                         <CategoryExplorer
                           categories={categories}
@@ -10498,7 +11023,12 @@ Images imported: ${importedImages}`);
                       );
                     }
 
-                    const isSortable = isSelectionMode && !searchQuery.trim() && (viewMode === "grid-sq" || viewMode === "list") && sortField === "custom";
+                    const isSortable =
+                      isSelectionMode &&
+                      !searchQuery.trim() &&
+                      !isSizeGroupedActive &&
+                      (viewMode === "grid-sq" || viewMode === "list") &&
+                      sortField === "custom";
                     const Container: any = isSortable ? ReactSortable : "div";
                     const containerProps = isSortable ? {
                       list: sortedImages.map(img => ({ ...img, id: img.id })),
@@ -10527,22 +11057,23 @@ Images imported: ${importedImages}`);
                           {...containerProps}
                           className={cn(
                             "w-full h-auto",
-                            !searchQuery.trim() && viewMode === "grid-sq" &&
+                            isSizeGroupedActive && "flex flex-col gap-6",
+                            !isSizeGroupedActive && !searchQuery.trim() && viewMode === "grid-sq" &&
                               "grid content-start justify-center",
-                            !searchQuery.trim() && viewMode === "grid-ma" && "flex items-start",
-                            (!searchQuery.trim() && viewMode === "list") && "flex flex-col",
+                            !isSizeGroupedActive && !searchQuery.trim() && viewMode === "grid-ma" && "flex items-start",
+                            !isSizeGroupedActive && (!searchQuery.trim() && viewMode === "list") && "flex flex-col",
                           )}
                           style={{
-                            ...(!searchQuery.trim() && viewMode === "grid-sq"
+                            ...(!isSizeGroupedActive && !searchQuery.trim() && viewMode === "grid-sq"
                               ? {
                                   gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${itemScale}px), ${itemScale}px))`,
                                   gap: `${gridGap}px`,
                                 }
                               : {}),
-                            ...(!searchQuery.trim() && viewMode === "grid-ma"
+                            ...(!isSizeGroupedActive && !searchQuery.trim() && viewMode === "grid-ma"
                               ? { gap: `${gridGap}px` }
                               : {}),
-                            ...(!searchQuery.trim() && viewMode === "list" ? { gap: `${gridGap}px` } : {}),
+                            ...(!isSizeGroupedActive && !searchQuery.trim() && viewMode === "list" ? { gap: `${gridGap}px` } : {}),
                           }}
                         >
                           {(() => {
@@ -10619,6 +11150,118 @@ Images imported: ${importedImages}`);
                                   </div>
                                 </div>
                               );
+                            }
+
+                            if (isSizeGroupedActive) {
+                              return sizeGroupedSections.map(({ bucket, items, columns }) => {
+                                const isCollapsed = collapsedSizeGroups.has(bucket.key);
+                                return (
+                                  <div key={bucket.key} className="flex flex-col gap-2.5 w-full">
+                                    {/* サイズ/比率セクション見出しバー */}
+                                    <div className="bg-panel-bg border border-panel-border border-l-2 border-l-accent px-3 py-1.5 font-mono text-xs flex items-center justify-between gap-2 select-none">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setCollapsedSizeGroups((prev) => {
+                                            const next = new Set(prev);
+                                            if (next.has(bucket.key)) next.delete(bucket.key);
+                                            else next.add(bucket.key);
+                                            return next;
+                                          });
+                                        }}
+                                        className="flex items-center gap-2 text-left min-w-0 flex-1 cursor-pointer group"
+                                      >
+                                        {isCollapsed ? (
+                                          <ChevronRight size={14} className="text-text-muted group-hover:text-accent shrink-0" />
+                                        ) : (
+                                          <ChevronDown size={14} className="text-text-muted group-hover:text-accent shrink-0" />
+                                        )}
+                                        <span className="font-bold text-accent tracking-wider">{bucket.label}</span>
+                                        {bucket.subLabel && (
+                                          <span className="text-[10px] text-text-muted truncate">{bucket.subLabel}</span>
+                                        )}
+                                        <span className="text-[10px] text-text-secondary tabular-nums font-bold ml-1">
+                                          {items.length} {t("IMAGES", "枚")}
+                                        </span>
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (scopeScanResults !== null && isScopeExtractView) {
+                                            extractSizeFromScope(bucket.key);
+                                          } else {
+                                            setSizeFilterValue(bucket.key);
+                                          }
+                                        }}
+                                        className="px-2 py-0.5 text-[10px] font-bold border border-panel-border bg-root-bg hover:border-accent hover:text-accent text-text-secondary rounded-[2px] transition-colors cursor-pointer shrink-0"
+                                        title={t("Show only this size/ratio", "このサイズ/比率のみに絞り込む")}
+                                      >
+                                        {t("ONLY THIS", "このサイズのみ")}
+                                      </button>
+                                    </div>
+
+                                    {!isCollapsed && (
+                                      <div
+                                        className={cn(
+                                          "w-full h-auto",
+                                          viewMode === "grid-sq" && "grid content-start justify-center",
+                                          viewMode === "grid-ma" && "flex items-start",
+                                          viewMode === "list" && "flex flex-col",
+                                        )}
+                                        style={{
+                                          ...(viewMode === "grid-sq"
+                                            ? {
+                                                gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${itemScale}px), ${itemScale}px))`,
+                                                gap: `${gridGap}px`,
+                                              }
+                                            : {}),
+                                          ...(viewMode === "grid-ma" ? { gap: `${gridGap}px` } : {}),
+                                          ...(viewMode === "list" ? { gap: `${gridGap}px` } : {}),
+                                        }}
+                                      >
+                                        {viewMode === "grid-ma"
+                                          ? columns.map((col, colIdx) => (
+                                              <div
+                                                key={colIdx}
+                                                className="flex flex-col flex-1 min-w-0"
+                                                style={{ gap: `${gridGap}px` }}
+                                              >
+                                                {col.map((img) => {
+                                                  const isSelected = selectedImage?.id === img.id;
+                                                  const isMultiSelected =
+                                                    isSelectionMode && selectedImageIds.has(img.id);
+                                                  const globalIdx = sortedImages.findIndex(
+                                                    (sim) => sim.id === img.id
+                                                  );
+                                                  return renderImageCard(
+                                                    img,
+                                                    globalIdx,
+                                                    isSelected,
+                                                    isMultiSelected
+                                                  );
+                                                })}
+                                              </div>
+                                            ))
+                                          : items.map((img) => {
+                                              const isSelected = selectedImage?.id === img.id;
+                                              const isMultiSelected =
+                                                isSelectionMode && selectedImageIds.has(img.id);
+                                              const globalIdx = sortedImages.findIndex(
+                                                (sim) => sim.id === img.id
+                                              );
+                                              return renderImageCard(
+                                                img,
+                                                globalIdx,
+                                                isSelected,
+                                                isMultiSelected
+                                              );
+                                            })}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              });
                             }
 
                             if (viewMode === "grid-ma") {
