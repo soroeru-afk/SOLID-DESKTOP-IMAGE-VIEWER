@@ -70,6 +70,7 @@ import {
   Wifi,
   WifiOff,
   Undo,
+  Crop,
 } from "lucide-react";
 import {
   ImageRecord,
@@ -127,7 +128,8 @@ import { CategoryExplorer } from "./components/CategoryExplorer";
 import { cn } from "./lib/utils";
 import { ReactSortable } from "react-sortablejs";
 
-type ViewMode = "grid-sq" | "grid-ma" | "list" | "free";
+type ViewMode = "grid-sq" | "grid-ma" | "grid-un" | "list" | "free";
+type UniformCropPosition = "top" | "upper" | "center" | "bottom" | "left" | "right";
 
 export interface QuickStockRecord {
   id: string;
@@ -149,6 +151,10 @@ export interface QuickStockRecord {
   scrollTop: number;
   scrollRatio: number;
   anchorImageId?: string;
+  uniformRatioMode?: "auto" | "fixed";
+  uniformAutoMethod?: "geometric" | "median";
+  uniformFixedAspect?: number;
+  uniformCropPosition?: UniformCropPosition;
 }
 
 interface ImageMetadata {
@@ -569,12 +575,14 @@ export default function App() {
   const [scales, setScales] = useState<Record<string, number>>({
     "grid-sq": 140,
     "grid-ma": 140,
+    "grid-un": 140,
     list: 140,
     free: 350,
   });
   const [gaps, setGaps] = useState<Record<string, number>>({
     "grid-sq": 24,
     "grid-ma": 24,
+    "grid-un": 24,
     list: 0,
     free: 0,
   });
@@ -601,8 +609,8 @@ export default function App() {
       isCategoryImagesView: false,
       viewMode: (localStorage.getItem("app_viewMode") as ViewMode) || "grid-sq",
       orientationFilter: "all",
-      scales: { "grid-sq": 140, "grid-ma": 140, list: 140, free: 350 },
-      gaps: { "grid-sq": 24, "grid-ma": 24, list: 0, free: 0 },
+      scales: { "grid-sq": 140, "grid-ma": 140, "grid-un": 140, list: 140, free: 350 },
+      gaps: { "grid-sq": 24, "grid-ma": 24, "grid-un": 24, list: 0, free: 0 },
       sortField: "name",
       searchQuery: "",
       scrollTop: 0,
@@ -780,11 +788,15 @@ export default function App() {
           if (!parsed.free || parsed.free < 250) {
             parsed.free = 350;
           }
+          if (!parsed["grid-un"]) {
+            parsed["grid-un"] = parsed["grid-sq"] || 140;
+          }
           setScales(parsed);
         } catch {
           setScales({
             "grid-sq": 140,
             "grid-ma": 140,
+            "grid-un": 140,
             list: 140,
             free: 350,
           });
@@ -793,6 +805,7 @@ export default function App() {
         setScales({
           "grid-sq": 140,
           "grid-ma": 140,
+          "grid-un": 140,
           list: 140,
           free: 350,
         });
@@ -800,11 +813,16 @@ export default function App() {
 
       const savedGaps = localStorage.getItem(`app_gaps_${activeDatasetId}`);
       if (savedGaps) {
-        setGaps(JSON.parse(savedGaps));
+        const parsedGaps = JSON.parse(savedGaps);
+        if (parsedGaps["grid-un"] === undefined) {
+          parsedGaps["grid-un"] = parsedGaps["grid-sq"] ?? 24;
+        }
+        setGaps(parsedGaps);
       } else {
         setGaps({
           "grid-sq": 24,
           "grid-ma": 24,
+          "grid-un": 24,
           list: 0,
           free: 0,
         });
@@ -2118,6 +2136,60 @@ export default function App() {
     });
   };
 
+  // UNIFORM (中間値/指定比率 均等トリミング表示) 設定
+  const [uniformRatioMode, setUniformRatioMode] = useState<"auto" | "fixed">(() => {
+    const saved = localStorage.getItem("uniformRatioMode");
+    return saved === "fixed" ? "fixed" : "auto";
+  });
+  const [uniformAutoMethod, setUniformAutoMethod] = useState<"geometric" | "median">(() => {
+    const saved = localStorage.getItem("uniformAutoMethod");
+    return saved === "median" ? "median" : "geometric";
+  });
+  const [uniformFixedAspect, setUniformFixedAspect] = useState<number>(() => {
+    const saved = parseFloat(localStorage.getItem("uniformFixedAspect") || "1");
+    return Number.isFinite(saved) && saved >= 0.35 && saved <= 2.8 ? saved : 1;
+  });
+  const [uniformCropPosition, setUniformCropPosition] = useState<UniformCropPosition>(() => {
+    const saved = localStorage.getItem("uniformCropPosition") as UniformCropPosition | null;
+    if (saved && ["top", "upper", "center", "bottom", "left", "right"].includes(saved)) {
+      return saved;
+    }
+    return "center";
+  });
+  const [isUniformSettingsExpanded, setIsUniformSettingsExpanded] = useState<boolean>(() => {
+    const saved = localStorage.getItem("isUniformSettingsExpanded");
+    return saved ? saved === "true" : true;
+  });
+
+  const handleUpdateUniformRatioMode = (mode: "auto" | "fixed") => {
+    setUniformRatioMode(mode);
+    localStorage.setItem("uniformRatioMode", mode);
+  };
+
+  const handleUpdateUniformAutoMethod = (method: "geometric" | "median") => {
+    setUniformAutoMethod(method);
+    localStorage.setItem("uniformAutoMethod", method);
+  };
+
+  const handleUpdateUniformFixedAspect = (aspect: number) => {
+    const clamped = Math.min(2.4, Math.max(0.4, Math.round(aspect * 1000) / 1000));
+    setUniformFixedAspect(clamped);
+    localStorage.setItem("uniformFixedAspect", clamped.toString());
+  };
+
+  const handleUpdateUniformCropPosition = (pos: UniformCropPosition) => {
+    setUniformCropPosition(pos);
+    localStorage.setItem("uniformCropPosition", pos);
+  };
+
+  const toggleUniformSettingsExpanded = () => {
+    setIsUniformSettingsExpanded((prev) => {
+      const next = !prev;
+      localStorage.setItem("isUniformSettingsExpanded", String(next));
+      return next;
+    });
+  };
+
   const handleReshuffleScatter = () => {
     setRandomSeed((prev) => prev + 1);
     setIndividualScales({}); // 再シャッフル時に個別倍率も一括リセット
@@ -3333,6 +3405,96 @@ function createPRNG(seed: number) {
     return columns;
   }, [sortedImages, viewMode, containerWidth, itemScale, gridGap]);
 
+  const uniformAutoStats = useMemo(() => {
+    const ratios: number[] = [];
+    for (const img of sortedImages) {
+      if (img.width && img.height && img.width > 0 && img.height > 0) {
+        const r = img.width / img.height;
+        if (Number.isFinite(r) && r > 0) {
+          ratios.push(r);
+        }
+      }
+    }
+    if (ratios.length === 0) {
+      return {
+        geometric: 1,
+        median: 1,
+        measuredCount: 0,
+        totalCount: sortedImages.length,
+      };
+    }
+
+    let logSum = 0;
+    for (const r of ratios) {
+      logSum += Math.log(r);
+    }
+    const rawGeo = Math.exp(logSum / ratios.length);
+    const geometric = Math.min(2.8, Math.max(0.35, Math.round(rawGeo * 1000) / 1000));
+
+    const sorted = [...ratios].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    const rawMedian =
+      sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    const median = Math.min(2.8, Math.max(0.35, Math.round(rawMedian * 1000) / 1000));
+
+    return {
+      geometric,
+      median,
+      measuredCount: ratios.length,
+      totalCount: sortedImages.length,
+    };
+  }, [sortedImages]);
+
+  const uniformActiveAspect = useMemo(() => {
+    if (uniformRatioMode === "auto") {
+      return uniformAutoMethod === "median" ? uniformAutoStats.median : uniformAutoStats.geometric;
+    }
+    return Math.min(2.8, Math.max(0.35, uniformFixedAspect));
+  }, [uniformRatioMode, uniformAutoMethod, uniformAutoStats, uniformFixedAspect]);
+
+  const uniformCropObjectPosition = useMemo(() => {
+    switch (uniformCropPosition) {
+      case "top":
+        return "50% 0%";
+      case "upper":
+        return "50% 25%";
+      case "bottom":
+        return "50% 100%";
+      case "left":
+        return "0% 50%";
+      case "right":
+        return "100% 50%";
+      case "center":
+      default:
+        return "50% 50%";
+    }
+  }, [uniformCropPosition]);
+
+  const formatUniformAspectLabel = (aspect: number): string => {
+    const known: Array<{ label: string; val: number }> = [
+      { label: "1:1", val: 1 },
+      { label: "4:3", val: 4 / 3 },
+      { label: "3:2", val: 3 / 2 },
+      { label: "16:9", val: 16 / 9 },
+      { label: "5:4", val: 5 / 4 },
+      { label: "3:4", val: 3 / 4 },
+      { label: "2:3", val: 2 / 3 },
+      { label: "9:16", val: 9 / 16 },
+      { label: "4:5", val: 4 / 5 },
+    ];
+    let best: { label: string; diff: number } | null = null;
+    for (const k of known) {
+      const diff = Math.abs(aspect - k.val) / k.val;
+      if (diff <= 0.025 && (!best || diff < best.diff)) {
+        best = { label: k.label, diff };
+      }
+    }
+    if (best) {
+      return `${best.label} (${aspect.toFixed(2)})`;
+    }
+    return `${aspect.toFixed(2)}:1`;
+  };
+
   const getCategoryDepth = (catId: string): number => {
     const cat = categories.find((c) => c.id === catId);
     if (!cat || !cat.parentId) return 0;
@@ -4138,6 +4300,10 @@ function createPRNG(seed: number) {
       scrollTop: currentScrollTop,
       scrollRatio,
       anchorImageId,
+      uniformRatioMode,
+      uniformAutoMethod,
+      uniformFixedAspect,
+      uniformCropPosition,
     };
 
     setQuickStocks((prev) => [newStock, ...prev]);
@@ -4169,6 +4335,10 @@ function createPRNG(seed: number) {
       setShowHiddenImages(stock.showHiddenImages);
       setSearchQuery(stock.searchQuery);
       setSearchInput(stock.searchQuery);
+      if (stock.uniformRatioMode) handleUpdateUniformRatioMode(stock.uniformRatioMode);
+      if (stock.uniformAutoMethod) handleUpdateUniformAutoMethod(stock.uniformAutoMethod);
+      if (typeof stock.uniformFixedAspect === "number") handleUpdateUniformFixedAspect(stock.uniformFixedAspect);
+      if (stock.uniformCropPosition) handleUpdateUniformCropPosition(stock.uniformCropPosition);
 
       // データセット／フォルダーの移動と画像ロード
       if (stock.isCategoryImagesView && stock.categoryId) {
@@ -4265,6 +4435,10 @@ function createPRNG(seed: number) {
           scrollTop: currentScrollTop,
           scrollRatio,
           anchorImageId,
+          uniformRatioMode,
+          uniformAutoMethod,
+          uniformFixedAspect,
+          uniformCropPosition,
         };
       })
     );
@@ -6893,7 +7067,7 @@ Images imported: ${importedImages}`);
       }}
       className={cn(
         "cursor-pointer overflow-hidden min-w-0 min-h-0 relative transition-colors rounded-none group",
-        isSelectionMode && sortField === "custom" && (viewMode === "grid-sq" || viewMode === "list") && "image-sort-handle cursor-grab active:cursor-grabbing",
+        isSelectionMode && sortField === "custom" && (viewMode === "grid-sq" || viewMode === "grid-un" || viewMode === "list") && "image-sort-handle cursor-grab active:cursor-grabbing",
         viewMode === "free" ? "bg-transparent border-none" : "bg-panel-bg border",
         isSelected || isMultiSelected
           ? "border-2 border-accent ring-2 ring-accent/60 ring-offset-1 ring-offset-panel-bg shadow-[0_0_18px_var(--color-accent-glow)] z-10 scale-[1.01]"
@@ -6903,6 +7077,8 @@ Images imported: ${importedImages}`);
         viewMode === "grid-ma" && "w-full",
         viewMode === "grid-sq" &&
           "w-full aspect-square flex items-center justify-center",
+        viewMode === "grid-un" &&
+          "w-full flex items-center justify-center",
         viewMode === "free" && "absolute shadow-2xl",
         viewMode === "list" &&
           "w-full flex items-center shrink-0 group/listitem",
@@ -6967,11 +7143,19 @@ Images imported: ${importedImages}`);
                   height: "auto",
                   zIndex: isSelected ? 50 : 1,
                 }
-              : { opacity: img.isHidden ? 0.4 : 1,
-                  width: "100%",
-                  height: "auto",
-                  zIndex: isSelected ? 50 : 1,
-                }
+              : viewMode === "grid-un"
+                ? {
+                    opacity: img.isHidden ? 0.4 : 1,
+                    width: "100%",
+                    height: "auto",
+                    aspectRatio: String(uniformActiveAspect),
+                    zIndex: isSelected ? 50 : 1,
+                  }
+                : { opacity: img.isHidden ? 0.4 : 1,
+                    width: "100%",
+                    height: "auto",
+                    zIndex: isSelected ? 50 : 1,
+                  }
       }
     >
       {viewMode === "list" ? (
@@ -7143,7 +7327,7 @@ Images imported: ${importedImages}`);
           className={cn(
             "w-full relative flex items-center justify-center group overflow-hidden",
             viewMode === "free" ? "bg-transparent h-full" : "bg-panel-bg",
-            viewMode === "grid-sq" && "h-full",
+            (viewMode === "grid-sq" || viewMode === "grid-un") && "h-full",
           )}
         >
           <div
@@ -7167,10 +7351,17 @@ Images imported: ${importedImages}`);
                   queueDimensionPersist(img.id, nw, nh);
                 }
               }}
+              style={
+                viewMode === "grid-un"
+                  ? { objectPosition: uniformCropObjectPosition }
+                  : undefined
+              }
               className={cn(
                 "block",
                 viewMode === "free"
                   ? (scatterAspectMode === "square" ? "w-full h-full object-cover" : "w-full h-full object-fill")
+                  : viewMode === "grid-un"
+                  ? "w-full h-full object-cover"
                   : viewMode === "grid-sq"
                   ? "max-w-full max-h-full object-contain"
                   : "w-full h-auto",
@@ -7909,40 +8100,253 @@ Images imported: ${importedImages}`);
                     onToggle={() => setIsFormationExpanded(!isFormationExpanded)}
                     dragHandle
                   >
-                    <div className="grid grid-cols-2 gap-2">
-              <SolidButton
-                active={viewMode === "grid-sq"}
-                onClick={() => setViewMode("grid-sq")}
-                className="justify-center text-[10px] h-10 px-0 flex items-center justify-center gap-1"
-                title="GRID: SQUARE"
-              >
-                <LayoutGrid size={14} /> SQUARE
-              </SolidButton>
-              <SolidButton
-                active={viewMode === "grid-ma"}
-                onClick={() => setViewMode("grid-ma")}
-                className="justify-center text-[10px] h-10 px-0 flex items-center justify-center gap-1"
-                title="GRID: MASONRY"
-              >
-                <LayoutGrid size={14} /> MASONRY
-              </SolidButton>
-              <SolidButton
-                active={viewMode === "list"}
-                onClick={() => setViewMode("list")}
-                className="justify-center text-[10px] h-10 px-0 flex items-center justify-center gap-1"
-                title="DATA LIST"
-              >
-                <List size={14} /> LIST
-              </SolidButton>
-              <SolidButton
-                active={viewMode === "free"}
-                onClick={() => setViewMode("free")}
-                className="justify-center text-[10px] h-10 px-0 flex items-center justify-center gap-1"
-                title="FREE SCATTER"
-              >
-                <ScatterChart size={14} /> SCATTER
-              </SolidButton>
-            </div>
+                    <div className="flex flex-col gap-1.5">
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <SolidButton
+                          active={viewMode === "grid-sq"}
+                          onClick={() => setViewMode("grid-sq")}
+                          className="justify-center text-[10px] h-9 px-0 flex items-center justify-center gap-1"
+                          title="GRID: SQUARE"
+                        >
+                          <LayoutGrid size={13} /> SQUARE
+                        </SolidButton>
+                        <SolidButton
+                          active={viewMode === "grid-ma"}
+                          onClick={() => setViewMode("grid-ma")}
+                          className="justify-center text-[10px] h-9 px-0 flex items-center justify-center gap-1"
+                          title="GRID: MASONRY"
+                        >
+                          <LayoutGrid size={13} /> MASONRY
+                        </SolidButton>
+                        <SolidButton
+                          active={viewMode === "grid-un"}
+                          onClick={() => setViewMode("grid-un")}
+                          className="justify-center text-[10px] h-9 px-0 flex items-center justify-center gap-1"
+                          title={t("GRID: UNIFORM (Auto/Fixed Ratio Crop)", "均等トリミング表示 (AUTO中間値 / 指定比率)")}
+                        >
+                          <Crop size={13} /> UNIFORM
+                        </SolidButton>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <SolidButton
+                          active={viewMode === "list"}
+                          onClick={() => setViewMode("list")}
+                          className="justify-center text-[10px] h-9 px-0 flex items-center justify-center gap-1"
+                          title="DATA LIST"
+                        >
+                          <List size={13} /> LIST
+                        </SolidButton>
+                        <SolidButton
+                          active={viewMode === "free"}
+                          onClick={() => setViewMode("free")}
+                          className="justify-center text-[10px] h-9 px-0 flex items-center justify-center gap-1"
+                          title="FREE SCATTER"
+                        >
+                          <ScatterChart size={13} /> SCATTER
+                        </SolidButton>
+                      </div>
+                    </div>
+
+            {/* UNIFORM RATIO & CROP CONTROLS (COLLAPSIBLE) */}
+            {viewMode === "grid-un" && (
+              <div className="mt-3 p-2 bg-panel-bg/90 border border-accent/30 rounded flex flex-col gap-2 font-mono text-[10px] shadow-xs">
+                {/* Panel Header Toggle */}
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={toggleUniformSettingsExpanded}
+                    className="flex items-center gap-1.5 text-text-muted hover:text-text-primary transition-colors cursor-pointer text-[10px] font-bold uppercase tracking-wider text-left min-w-0"
+                    title={t("Toggle UNIFORM settings panel", "UNIFORM詳細設定パネルの展開/折りたたみ")}
+                  >
+                    {isUniformSettingsExpanded ? (
+                      <ChevronDown size={14} className="text-accent shrink-0" />
+                    ) : (
+                      <ChevronRight size={14} className="text-accent shrink-0" />
+                    )}
+                    <Crop size={12} className="text-accent shrink-0" />
+                    <span className="truncate">{t("UNIFORM SETTINGS", "均等枠・トリミング設定")}</span>
+                  </button>
+
+                  <span className="text-accent font-bold text-[10px] tabular-nums shrink-0">
+                    {uniformRatioMode === "auto" ? "AUTO" : "FIX"} {formatUniformAspectLabel(uniformActiveAspect)}
+                  </span>
+                </div>
+
+                {isUniformSettingsExpanded && (
+                  <div className="flex flex-col gap-2.5 pt-2 border-t border-panel-border/60">
+                    {/* 1. RATIO MODE (AUTO vs FIXED) */}
+                    <div className="flex flex-col gap-1">
+                      <span className="text-text-muted uppercase tracking-wider font-bold text-[9px]">
+                        {t("ASPECT RATIO MODE", "縦横比モード")}
+                      </span>
+                      <div className="grid grid-cols-2 gap-1 font-mono text-[9px]">
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateUniformRatioMode("auto")}
+                          className={cn(
+                            "py-1 px-1.5 border transition-all text-center rounded-xs cursor-pointer font-bold",
+                            uniformRatioMode === "auto"
+                              ? "border-accent bg-accent/20 text-accent shadow-xs"
+                              : "border-panel-border text-text-muted hover:text-text-primary bg-panel-bg"
+                          )}
+                          title={t("Automatically calculate median/mean aspect ratio from current images", "現在のフォルダー/カテゴリー内の中間値比率を自動算出")}
+                        >
+                          {t("AUTO (MEAN)", "AUTO (中間値)")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateUniformRatioMode("fixed")}
+                          className={cn(
+                            "py-1 px-1.5 border transition-all text-center rounded-xs cursor-pointer font-bold",
+                            uniformRatioMode === "fixed"
+                              ? "border-accent bg-accent/20 text-accent shadow-xs"
+                              : "border-panel-border text-text-muted hover:text-text-primary bg-panel-bg"
+                          )}
+                          title={t("Force all cards to a specified aspect ratio", "指定した縦横比に強制統一")}
+                        >
+                          {t("FIXED (CUSTOM)", "FIXED (指定比率)")}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 2A. AUTO DETAILS */}
+                    {uniformRatioMode === "auto" && (
+                      <div className="flex flex-col gap-1.5 pt-1.5 border-t border-panel-border/60">
+                        <div className="flex items-center justify-between text-[9px]">
+                          <span className="text-text-muted uppercase tracking-wider font-bold">
+                            {t("AUTO CALCULATION", "中間値の算出方式")}
+                          </span>
+                          <span className="text-text-secondary tabular-nums">
+                            {uniformAutoStats.measuredCount}/{uniformAutoStats.totalCount} {t("MEASURED", "計測済")}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1 font-mono text-[9px]">
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateUniformAutoMethod("geometric")}
+                            className={cn(
+                              "py-1 px-1 border transition-all text-center rounded-xs cursor-pointer font-bold",
+                              uniformAutoMethod === "geometric"
+                                ? "border-accent bg-accent/20 text-accent shadow-xs"
+                                : "border-panel-border text-text-muted hover:text-text-primary bg-panel-bg"
+                            )}
+                            title={t("Geometric mean balances portrait and landscape evenly", "幾何平均（縦長・横長のバランス中間）")}
+                          >
+                            {t("BALANCED", "バランス (幾何平均)")}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateUniformAutoMethod("median")}
+                            className={cn(
+                              "py-1 px-1 border transition-all text-center rounded-xs cursor-pointer font-bold",
+                              uniformAutoMethod === "median"
+                                ? "border-accent bg-accent/20 text-accent shadow-xs"
+                                : "border-panel-border text-text-muted hover:text-text-primary bg-panel-bg"
+                            )}
+                            title={t("Median follows the majority aspect ratio in this folder", "中央値（多数派の比率に合わせる）")}
+                          >
+                            {t("MEDIAN", "中央値 (多数派)")}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 2B. FIXED DETAILS (PRESETS + SLIDER) */}
+                    {uniformRatioMode === "fixed" && (
+                      <div className="flex flex-col gap-1.5 pt-1.5 border-t border-panel-border/60">
+                        <div className="flex items-center justify-between text-[9px]">
+                          <span className="text-text-muted uppercase tracking-wider font-bold">
+                            {t("TARGET RATIO", "指定縦横比")}
+                          </span>
+                          <span className="text-accent font-bold tabular-nums">
+                            {formatUniformAspectLabel(uniformFixedAspect)}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-1 font-mono text-[9px]">
+                          {[
+                            { label: "1:1", val: 1 },
+                            { label: "4:3", val: 4 / 3 },
+                            { label: "3:2", val: 3 / 2 },
+                            { label: "16:9", val: 16 / 9 },
+                            { label: "3:4", val: 3 / 4 },
+                            { label: "2:3", val: 2 / 3 },
+                            { label: "9:16", val: 9 / 16 },
+                            { label: "4:5", val: 4 / 5 },
+                          ].map((preset) => {
+                            const isActive = Math.abs(uniformFixedAspect - preset.val) < 0.015;
+                            return (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() => handleUpdateUniformFixedAspect(preset.val)}
+                                className={cn(
+                                  "py-1 border transition-all text-center rounded-xs cursor-pointer font-bold tabular-nums",
+                                  isActive
+                                    ? "border-accent bg-accent/20 text-accent shadow-xs"
+                                    : "border-panel-border text-text-muted hover:text-text-primary bg-panel-bg"
+                                )}
+                                title={`Set ratio to ${preset.label}`}
+                              >
+                                {preset.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="flex items-center gap-2 pt-0.5">
+                          <span className="text-[8px] text-text-muted shrink-0">0.40</span>
+                          <input
+                            type="range"
+                            min="0.4"
+                            max="2.4"
+                            step="0.02"
+                            value={uniformFixedAspect}
+                            onChange={(e) => handleUpdateUniformFixedAspect(Number(e.target.value))}
+                            className="flex-1 h-1.5 bg-panel-border rounded-lg appearance-none cursor-pointer accent-accent"
+                            title={t("Fine-tune target aspect ratio (Portrait < 1.0 < Landscape)", "縦横比を細かく調整（1.0未満=縦長 / 1.0超=横長）")}
+                          />
+                          <span className="text-[8px] text-text-muted shrink-0">2.40</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 3. CROP POSITION (TRIMMING ANCHOR) */}
+                    <div className="flex flex-col gap-1 pt-1.5 border-t border-panel-border/60">
+                      <div className="flex items-center justify-between text-[9px]">
+                        <span className="text-text-muted uppercase tracking-wider font-bold">
+                          {t("CROP POSITION", "トリミング基準位置")}
+                        </span>
+                        <span className="text-accent font-bold uppercase">{uniformCropPosition}</span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1 font-mono text-[9px]">
+                        {[
+                          { id: "top" as const, label: t("TOP", "上寄せ") },
+                          { id: "upper" as const, label: t("UPPER", "やや上") },
+                          { id: "center" as const, label: t("CENTER", "中央") },
+                          { id: "bottom" as const, label: t("BOTTOM", "下寄せ") },
+                          { id: "left" as const, label: t("LEFT", "左寄せ") },
+                          { id: "right" as const, label: t("RIGHT", "右寄せ") },
+                        ].map((pos) => (
+                          <button
+                            key={pos.id}
+                            type="button"
+                            onClick={() => handleUpdateUniformCropPosition(pos.id)}
+                            className={cn(
+                              "py-1 px-1 border transition-all text-center rounded-xs cursor-pointer font-bold",
+                              uniformCropPosition === pos.id
+                                ? "border-accent bg-accent/20 text-accent shadow-xs"
+                                : "border-panel-border text-text-muted hover:text-text-primary bg-panel-bg"
+                            )}
+                            title={t(`Crop anchor: ${pos.label}`, `切り抜き基準位置: ${pos.label}`)}
+                          >
+                            {pos.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* SCATTER DISPLAY COUNT LIMIT & SHUFFLE CONTROLS (COLLAPSIBLE) */}
             {viewMode === "free" && (
@@ -10456,7 +10860,7 @@ Images imported: ${importedImages}`);
                     EDIT
                   </button>
                   <span className="text-accent pl-4 border-l border-panel-border h-4 flex items-center justify-end w-[110px]">
-                    {viewMode.toUpperCase()}{" "}
+                    {viewMode === "grid-un" ? "UNIFORM" : viewMode.toUpperCase()}{" "}
                     {viewMode === "free" ? "BOARD" : "VIEW"}
                   </span>
                 </div>
@@ -11139,6 +11543,7 @@ Images imported: ${importedImages}`);
                     "w-full h-full absolute inset-0 p-4 select-none touch-pan-x isolate z-0",
                     (viewMode === "grid-sq" ||
                       viewMode === "grid-ma" ||
+                      viewMode === "grid-un" ||
                       viewMode === "list") &&
                       "overflow-y-auto overflow-x-hidden pb-[45vh]",
                     viewMode === "free" && "overflow-hidden",
@@ -11556,7 +11961,7 @@ Images imported: ${importedImages}`);
                       isSelectionMode &&
                       !searchQuery.trim() &&
                       !isSizeGroupedActive &&
-                      (viewMode === "grid-sq" || viewMode === "list") &&
+                      (viewMode === "grid-sq" || viewMode === "grid-un" || viewMode === "list") &&
                       sortField === "custom";
                     const Container: any = isSortable ? ReactSortable : "div";
                     const containerProps = isSortable ? {
@@ -11589,6 +11994,8 @@ Images imported: ${importedImages}`);
                             isSizeGroupedActive && "flex flex-col gap-6",
                             !isSizeGroupedActive && !searchQuery.trim() && viewMode === "grid-sq" &&
                               "grid content-start justify-center",
+                            !isSizeGroupedActive && !searchQuery.trim() && viewMode === "grid-un" &&
+                              "grid content-start",
                             !isSizeGroupedActive && !searchQuery.trim() && viewMode === "grid-ma" && "flex items-start",
                             !isSizeGroupedActive && (!searchQuery.trim() && viewMode === "list") && "flex flex-col",
                           )}
@@ -11596,6 +12003,12 @@ Images imported: ${importedImages}`);
                             ...(!isSizeGroupedActive && !searchQuery.trim() && viewMode === "grid-sq"
                               ? {
                                   gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${itemScale}px), ${itemScale}px))`,
+                                  gap: `${gridGap}px`,
+                                }
+                              : {}),
+                            ...(!isSizeGroupedActive && !searchQuery.trim() && viewMode === "grid-un"
+                              ? {
+                                  gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${itemScale}px), 1fr))`,
                                   gap: `${gridGap}px`,
                                 }
                               : {}),
@@ -11641,11 +12054,13 @@ Images imported: ${importedImages}`);
                                            className={cn(
                                              "w-full h-auto",
                                              viewMode === "grid-sq" && "grid content-start justify-center",
+                                              viewMode === "grid-un" && "grid content-start",
                                              viewMode === "grid-ma" && "flex items-start",
                                              viewMode === "list" && "flex flex-col",
                                            )}
                                            style={{
                                               ...(viewMode === "grid-sq" ? { gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${itemScale}px), ${itemScale}px))`, gap: `${gridGap}px` } : {}),
+                                              ...(viewMode === "grid-un" ? { gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${itemScale}px), 1fr))`, gap: `${gridGap}px` } : {}),
                                               ...(viewMode === "grid-ma" ? { gap: `${gridGap}px` } : {}),
                                               ...(viewMode === "list" ? { gap: `${gridGap}px` } : {}),
                                            }}
@@ -11735,6 +12150,7 @@ Images imported: ${importedImages}`);
                                         className={cn(
                                           "w-full h-auto",
                                           viewMode === "grid-sq" && "grid content-start justify-center",
+                                          viewMode === "grid-un" && "grid content-start",
                                           viewMode === "grid-ma" && "flex items-start",
                                           viewMode === "list" && "flex flex-col",
                                         )}
@@ -11742,6 +12158,12 @@ Images imported: ${importedImages}`);
                                           ...(viewMode === "grid-sq"
                                             ? {
                                                 gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${itemScale}px), ${itemScale}px))`,
+                                                gap: `${gridGap}px`,
+                                              }
+                                            : {}),
+                                          ...(viewMode === "grid-un"
+                                            ? {
+                                                gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${itemScale}px), 1fr))`,
                                                 gap: `${gridGap}px`,
                                               }
                                             : {}),

@@ -1,4 +1,6 @@
-export type ViewMode = "grid-sq" | "grid-ma" | "list" | "free";
+export type ViewMode = "grid-sq" | "grid-ma" | "grid-un" | "list" | "free";
+
+export type UniformCropPosition = "top" | "upper" | "center" | "bottom" | "left" | "right";
 
 export interface QuickStockRecord {
   id: string;
@@ -20,4 +22,9 @@ export interface QuickStockRecord {
   scrollTop: number;
   scrollRatio: number;
   anchorImageId?: string;
+  uniformRatioMode?: "auto" | "fixed";
+  uniformAutoMethod?: "geometric" | "median";
+  uniformFixedAspect?: number;
+  uniformCropPosition?: UniformCropPosition;
 }
+
