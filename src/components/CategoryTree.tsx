@@ -34,6 +34,7 @@ interface CategoryTreeProps {
   activeCategoryId: string | null;
   expandedCategoryIds: Set<string>;
   favoriteDatasetId: string | null;
+  favoriteDatasetIds?: string[];
   sidebarFontSize?: "xs" | "sm" | "base" | "lg" | "xl";
   onSelectDataset: (id: string) => void;
   onSelectCategory: (id: string | null) => void;
@@ -42,6 +43,7 @@ interface CategoryTreeProps {
   onCollapseAllCategories?: () => void;
   onTogglePinDataset: (id: string, e: React.MouseEvent) => void;
   onToggleFavorite: (id: string, e: React.MouseEvent) => void;
+  onSetMainFavorite?: (id: string, e: React.MouseEvent) => void;
   onExportDataset: (id: string) => void;
   onRenameDataset: (e: React.MouseEvent, id: string, name: string) => void;
   onDeleteDataset: (e: React.MouseEvent, id: string) => void;
@@ -69,6 +71,7 @@ export const CategoryTree: React.FC<CategoryTreeProps> = ({
   activeCategoryId,
   expandedCategoryIds,
   favoriteDatasetId,
+  favoriteDatasetIds,
   sidebarFontSize = "sm",
   onSelectDataset,
   onSelectCategory,
@@ -77,6 +80,7 @@ export const CategoryTree: React.FC<CategoryTreeProps> = ({
   onCollapseAllCategories,
   onTogglePinDataset,
   onToggleFavorite,
+  onSetMainFavorite,
   onExportDataset,
   onRenameDataset,
   onDeleteDataset,
@@ -532,7 +536,8 @@ export const CategoryTree: React.FC<CategoryTreeProps> = ({
   const renderDatasetItem = (ds: DatasetRecord, depth: number) => {
     const isSelected = activeDatasetId === ds.id;
     const isChecked = selectedDatasetIds.has(ds.id);
-    const isFav = favoriteDatasetId === ds.id;
+    const isMainFav = favoriteDatasetId === ds.id;
+    const isFav = favoriteDatasetIds ? favoriteDatasetIds.includes(ds.id) : isMainFav;
     const isDragOver = dragOverTargetId === ds.id;
     const count = datasetCounts[ds.id] || 0;
 
@@ -653,16 +658,44 @@ export const CategoryTree: React.FC<CategoryTreeProps> = ({
               </button>
             )}
 
+            {isFav && !isMainFav && onSetMainFavorite && (
+              <button
+                type="button"
+                onClick={(e) => onSetMainFavorite(ds.id, e)}
+                className="px-1 py-0 text-[8px] font-mono border border-panel-border/80 rounded-xs text-text-muted hover:text-text-primary hover:border-accent/60 opacity-0 group-hover:opacity-80 hover:!opacity-100 transition-opacity shrink-0"
+                title={t("Set as Main Favorite", "メインお気に入りに設定")}
+              >
+                MAIN
+              </button>
+            )}
+
+            {isMainFav && (
+              <span
+                className="px-1 py-0 text-[8px] font-mono font-bold border border-amber-500/40 bg-amber-500/10 text-amber-400 rounded-xs shrink-0 select-none"
+                title={t("Main Favorite (1-click ★ target)", "メインお気に入り（ワンクリック★の登録先）")}
+              >
+                MAIN
+              </span>
+            )}
+
             <button
               type="button"
               onClick={(e) => onToggleFavorite(ds.id, e)}
               className={cn(
                 "p-0.5 transition-opacity",
-                isFav
-                  ? "text-yellow-400 opacity-100"
+                isMainFav
+                  ? "text-amber-400 opacity-100"
+                  : isFav
+                  ? "text-text-secondary opacity-90 hover:text-text-primary"
                   : "opacity-0 group-hover:opacity-60 hover:!opacity-100 text-text-muted"
               )}
-              title={t("FAVORITE DATASET", "お気に入り")}
+              title={
+                isMainFav
+                  ? t("MAIN FAVORITE (Click to remove slot)", "メインお気に入り（クリックで枠解除）")
+                  : isFav
+                  ? t("FAVORITE SLOT (Click to remove slot)", "お気に入り枠（クリックで枠解除）")
+                  : t("Register as Favorite Slot (Max 5)", "お気に入り枠に登録（最大5件）")
+              }
             >
               <Star size={13} fill={isFav ? "currentColor" : "none"} />
             </button>

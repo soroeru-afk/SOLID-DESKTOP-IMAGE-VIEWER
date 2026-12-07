@@ -50,6 +50,7 @@ interface CategoryExplorerProps {
   totalImagesCount: number;
   homeViewMode: "text" | "popup" | "card" | "cover" | "list";
   favoriteDatasetId: string | null;
+  favoriteDatasetIds?: string[];
   setHomeViewMode: (mode: "text" | "popup" | "card" | "cover" | "list") => void;
   onSelectCategory: (catId: string | null) => void;
   onSelectDataset: (datasetId: string) => void;
@@ -59,6 +60,8 @@ interface CategoryExplorerProps {
   onRenameCategory: (e: React.MouseEvent, cat: CategoryRecord) => void;
   onDeleteCategory: (e: React.MouseEvent, cat: CategoryRecord) => void;
   onTogglePinDataset: (id: string, e: React.MouseEvent) => void;
+  onToggleFavorite?: (id: string, e: React.MouseEvent) => void;
+  onSetMainFavorite?: (id: string, e: React.MouseEvent) => void;
   onCycleCoverPosition: (id: string, e: React.MouseEvent) => void;
   onCycleCategoryCoverPosition?: (id: string, e: React.MouseEvent) => void;
   onSetCategoryCoverImage?: (categoryId: string, imageId: string | null) => Promise<void>;
@@ -88,6 +91,7 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
   totalImagesCount,
   homeViewMode,
   favoriteDatasetId,
+  favoriteDatasetIds,
   setHomeViewMode,
   onSelectCategory,
   onSelectDataset,
@@ -97,6 +101,8 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
   onRenameCategory,
   onDeleteCategory,
   onTogglePinDataset,
+  onToggleFavorite,
+  onSetMainFavorite,
   onCycleCoverPosition,
   onCycleCategoryCoverPosition,
   onSetCategoryCoverImage,
@@ -1806,7 +1812,8 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
               >
                 {currentDatasets.map((ds) => {
                   const count = datasetCounts[ds.id] || 0;
-                  const isFav = favoriteDatasetId === ds.id;
+                  const isMainFav = favoriteDatasetId === ds.id;
+                  const isFav = favoriteDatasetIds ? favoriteDatasetIds.includes(ds.id) : isMainFav;
                   const previewUrl = datasetPreviewUrls[ds.id];
                   const isDsSelected = selectedDatasetIds.has(ds.id);
                   const isDatasetDragOver = dragOverTargetKey === ds.id;
@@ -1872,7 +1879,20 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                             </span>
                           )}
                           {isFav && (
-                            <Star size={12} className="text-amber-400 fill-amber-400 shrink-0" />
+                            <span className="inline-flex items-center gap-1 shrink-0">
+                              <Star
+                                size={12}
+                                className={cn(
+                                  "shrink-0",
+                                  isMainFav ? "text-amber-400 fill-amber-400" : "text-text-secondary fill-text-secondary"
+                                )}
+                              />
+                              {isMainFav && (
+                                <span className="text-[8px] px-1 py-0 border border-amber-500/40 bg-amber-500/15 text-amber-400 rounded-xs font-bold">
+                                  MAIN
+                                </span>
+                              )}
+                            </span>
                           )}
 
                           {/* Counts badge */}
@@ -1910,6 +1930,29 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                           >
                             <FolderInput size={13} />
                           </button>
+                          {isFav && !isMainFav && onSetMainFavorite && (
+                            <button
+                              type="button"
+                              onClick={(e) => onSetMainFavorite(ds.id, e)}
+                              className="px-1.5 py-0.5 text-[9px] font-mono border border-panel-border text-text-muted hover:text-text-primary hover:border-accent/60 rounded transition-colors"
+                              title={t("Set as Main Favorite", "メインお気に入りに設定")}
+                            >
+                              MAIN
+                            </button>
+                          )}
+                          {onToggleFavorite && (
+                            <button
+                              type="button"
+                              onClick={(e) => onToggleFavorite(ds.id, e)}
+                              className={cn(
+                                "p-1 rounded transition-colors hover:bg-panel-border/50",
+                                isMainFav ? "text-amber-400" : isFav ? "text-text-primary" : "text-text-muted hover:text-amber-400"
+                              )}
+                              title={isFav ? t("Remove from favorite slots", "お気に入り枠から解除") : t("Add to favorite slots (Max 5)", "お気に入り枠に追加（最大5件）")}
+                            >
+                              <Star size={13} fill={isFav ? "currentColor" : "none"} />
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -2038,8 +2081,16 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                             )}
                             <div className="absolute top-2 right-2 flex items-center gap-1 z-10">
                               {isFav && (
-                                <div className="bg-black/60 p-1 rounded-full backdrop-blur-xs">
-                                  <Star size={12} className="text-yellow-400 fill-yellow-400" />
+                                <div className="bg-black/65 px-1.5 py-1 rounded-full backdrop-blur-xs flex items-center gap-1">
+                                  <Star
+                                    size={11}
+                                    className={isMainFav ? "text-amber-400 fill-amber-400" : "text-white/85 fill-white/85"}
+                                  />
+                                  {isMainFav && (
+                                    <span className="text-[8px] font-mono font-bold text-amber-400 leading-none">
+                                      MAIN
+                                    </span>
+                                  )}
                                 </div>
                               )}
                               {!ds.isPinned && (
@@ -2135,10 +2186,20 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                                   </button>
                                 )}
                                 {isFav && (
-                                  <Star
-                                    size={12}
-                                    className="text-yellow-400 fill-yellow-400 shrink-0"
-                                  />
+                                  <span className="inline-flex items-center gap-1 shrink-0">
+                                    <Star
+                                      size={12}
+                                      className={cn(
+                                        "shrink-0",
+                                        isMainFav ? "text-amber-400 fill-amber-400" : "text-text-secondary fill-text-secondary"
+                                      )}
+                                    />
+                                    {isMainFav && (
+                                      <span className="text-[8px] font-mono font-bold px-1 py-0 border border-amber-500/40 bg-amber-500/15 text-amber-400 rounded-xs leading-tight">
+                                        MAIN
+                                      </span>
+                                    )}
+                                  </span>
                                 )}
                               </div>
                             )}

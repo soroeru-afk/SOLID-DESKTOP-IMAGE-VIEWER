@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo, useRef, useLayoutEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   motion,
   AnimatePresence,
@@ -2309,32 +2310,132 @@ export default function App() {
   const [imageToDeleteContext, setImageToDeleteContext] = useState<'selected' | 'fullscreen' | null>(null);
   const [datasetToDelete, setDatasetToDelete] = useState<string | null>(null);
   const [overwriteFiles, setOverwriteFiles] = useState<{ files: File[], datasetId: string, forceLoad: boolean, existingMap: Map<string, ImageRecord> } | null>(null);
-  const [favoriteDatasetId, setFavoriteDatasetId] = useState<string | null>(() => localStorage.getItem("favoriteDatasetId"));
+  const MAX_FAVORITE_SLOTS = 5;
+  const [favoriteDatasetIds, setFavoriteDatasetIds] = useState<string[]>(() => {
+    try {
+      const savedList = localStorage.getItem("favoriteDatasetIds");
+      if (savedList !== null) {
+        const parsed = JSON.parse(savedList);
+        if (Array.isArray(parsed)) {
+          return Array.from(new Set(parsed.filter((x): x is string => typeof x === "string"))).slice(0, 5);
+        }
+      }
+    } catch {
+      // ignore malformed JSON
+    }
+    const legacySingle = localStorage.getItem("favoriteDatasetId");
+    return legacySingle ? [legacySingle] : [];
+  });
+  const [favoriteDatasetId, setFavoriteDatasetId] = useState<string | null>(() => {
+    const legacy = localStorage.getItem("favoriteDatasetId");
+    if (legacy) return legacy;
+    try {
+      const savedList = localStorage.getItem("favoriteDatasetIds");
+      if (savedList) {
+        const parsed = JSON.parse(savedList);
+        if (Array.isArray(parsed) && typeof parsed[0] === "string") return parsed[0];
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
   const [fullscreenFavorited, setFullscreenFavorited] = useState<Set<string>>(new Set());
   const [isCurrentFavorited, setIsCurrentFavorited] = useState(false);
-  const [favoritedKeys, setFavoritedKeys] = useState<Set<string>>(new Set());
+  const [favoritedMap, setFavoritedMap] = useState<Map<string, Set<string>>>(new Map());
+  const [swapFavoriteTargetId, setSwapFavoriteTargetId] = useState<string | null>(null);
+  const [swapAsMainChecked, setSwapAsMainChecked] = useState(false);
+  const [favPickerTarget, setFavPickerTarget] = useState<{
+    image: ImageRecord;
+    rect: { top: number; right: number; bottom: number; left: number };
+    preferAbove?: boolean;
+  } | null>(null);
+  const [showBulkFavPicker, setShowBulkFavPicker] = useState<{
+    rect: { top: number; right: number; bottom: number; left: number };
+  } | null>(null);
+  const [bulkFavSelectedSlots, setBulkFavSelectedSlots] = useState<Set<string>>(new Set());
+  const [busyFavSlots, setBusyFavSlots] = useState<Set<string>>(new Set());
+  const hasAutoDetectedFavoriteRef = useRef(false);
+
+  const refreshFavoritedMap = React.useCallback(async (targetFavIds: string[]) => {
+    if (!targetFavIds || targetFavIds.length === 0) {
+      setFavoritedMap(new Map());
+      return;
+    }
+    const nextMap = new Map<string, Set<string>>();
+    await Promise.all(
+      targetFavIds.map(async (fid) => {
+        const favImages = await getImagesByDataset(fid);
+        favImages.forEach((fi) => {
+          const k = `${fi.name}-${fi.size}-${fi.lastModified}`;
+          let s1 = nextMap.get(k);
+          if (!s1) {
+            s1 = new Set<string>();
+            nextMap.set(k, s1);
+          }
+          s1.add(fid);
+
+          let s2 = nextMap.get(fi.id);
+          if (!s2) {
+            s2 = new Set<string>();
+            nextMap.set(fi.id, s2);
+          }
+          s2.add(fid);
+        });
+      })
+    );
+    setFavoritedMap(nextMap);
+  }, []);
+
+  const getImageFavoriteSlots = React.useCallback(
+    (img: ImageRecord): Set<string> => {
+      const k = `${img.name}-${img.size}-${img.lastModified}`;
+      const result = new Set<string>();
+      const s1 = favoritedMap.get(k);
+      if (s1) s1.forEach((fid) => result.add(fid));
+      const s2 = favoritedMap.get(img.id);
+      if (s2) s2.forEach((fid) => result.add(fid));
+      return result;
+    },
+    [favoritedMap]
+  );
 
   useEffect(() => {
     let isMounted = true;
-    if (!favoriteDatasetId) {
-      setFavoritedKeys(new Set());
+    if (favoriteDatasetIds.length === 0) {
+      setFavoritedMap(new Map());
       return;
     }
-    getImagesByDataset(favoriteDatasetId).then((favImages) => {
-      if (!isMounted) return;
-      const keys = new Set<string>();
-      favImages.forEach((fi) => {
-        keys.add(`${fi.name}-${fi.size}-${fi.lastModified}`);
-        if ((fi as any).originalDatasetId) {
-          keys.add(fi.id);
-        }
-      });
-      setFavoritedKeys(keys);
-    });
+    (async () => {
+      const nextMap = new Map<string, Set<string>>();
+      await Promise.all(
+        favoriteDatasetIds.map(async (fid) => {
+          const favImages = await getImagesByDataset(fid);
+          if (!isMounted) return;
+          favImages.forEach((fi) => {
+            const k = `${fi.name}-${fi.size}-${fi.lastModified}`;
+            let s1 = nextMap.get(k);
+            if (!s1) {
+              s1 = new Set<string>();
+              nextMap.set(k, s1);
+            }
+            s1.add(fid);
+
+            let s2 = nextMap.get(fi.id);
+            if (!s2) {
+              s2 = new Set<string>();
+              nextMap.set(fi.id, s2);
+            }
+            s2.add(fid);
+          });
+        })
+      );
+      if (isMounted) setFavoritedMap(nextMap);
+    })();
     return () => {
       isMounted = false;
     };
-  }, [favoriteDatasetId, images, datasets, activeDatasetId]);
+  }, [favoriteDatasetIds, images, datasets, activeDatasetId]);
 
   const [homeViewMode, setHomeViewMode] = useState<"text" | "popup" | "card" | "cover" | "list">(
     () => {
@@ -2356,6 +2457,15 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem("homeViewMode", homeViewMode);
   }, [homeViewMode]);
+
+  useEffect(() => {
+    localStorage.setItem("favoriteDatasetIds", JSON.stringify(favoriteDatasetIds));
+    if (favoriteDatasetIds.length === 0) {
+      if (favoriteDatasetId !== null) setFavoriteDatasetId(null);
+    } else if (!favoriteDatasetId || !favoriteDatasetIds.includes(favoriteDatasetId)) {
+      setFavoriteDatasetId(favoriteDatasetIds[0]);
+    }
+  }, [favoriteDatasetIds, favoriteDatasetId]);
 
   useEffect(() => {
     if (favoriteDatasetId) {
@@ -2390,6 +2500,38 @@ export default function App() {
       isMounted = false;
     };
   }, [selectedImage, favoriteDatasetId, activeDatasetId]);
+
+  useEffect(() => {
+    if (!favPickerTarget && !showBulkFavPicker) return;
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest(".fav-picker-popover") || target?.closest(".fav-picker-trigger")) return;
+      setFavPickerTarget(null);
+      setShowBulkFavPicker(null);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setFavPickerTarget(null);
+        setShowBulkFavPicker(null);
+      }
+    };
+    const handleScroll = (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      if (target && typeof target.closest === "function" && target.closest(".fav-picker-popover")) {
+        return;
+      }
+      setFavPickerTarget(null);
+      setShowBulkFavPicker(null);
+    };
+    window.addEventListener("mousedown", handleOutside);
+    window.addEventListener("keydown", handleKey);
+    window.addEventListener("scroll", handleScroll, true);
+    return () => {
+      window.removeEventListener("mousedown", handleOutside);
+      window.removeEventListener("keydown", handleKey);
+      window.removeEventListener("scroll", handleScroll, true);
+    };
+  }, [favPickerTarget, showBulkFavPicker]);
 
   // Custom Prompts/Modals because alert/prompt/confirm are unreliable in iframe
   const [showNewDatasetModal, setShowNewDatasetModal] = useState(false);
@@ -3378,8 +3520,18 @@ function createPRNG(seed: number) {
         setActiveDatasetId(null);
       }
 
-      let favId = favoriteDatasetId;
-      if (!favId || !dsList.some((d) => d.id === favId)) {
+      const validDsIdSet = new Set(dsList.map((d) => d.id));
+      const validFavIds = favoriteDatasetIds.filter((id) => validDsIdSet.has(id));
+      if (validFavIds.length !== favoriteDatasetIds.length) {
+        setFavoriteDatasetIds(validFavIds);
+      }
+
+      if (
+        validFavIds.length === 0 &&
+        localStorage.getItem("favoriteDatasetIds") === null &&
+        !hasAutoDetectedFavoriteRef.current
+      ) {
+        hasAutoDetectedFavoriteRef.current = true;
         const existingFav = dsList.find(
           (d) =>
             d.name.includes("★") ||
@@ -3389,6 +3541,7 @@ function createPRNG(seed: number) {
             d.name.includes("推し")
         );
         if (existingFav) {
+          setFavoriteDatasetIds([existingFav.id]);
           setFavoriteDatasetId(existingFav.id);
         }
       }
@@ -5079,48 +5232,136 @@ Images imported: ${importedImages}`);
     if (activeDatasetId) {
       await loadImages(activeDatasetId);
       await loadDatasets();
+    } else {
+      await loadDatasets();
     }
+    await refreshFavoritedMap(favoriteDatasetIds);
     setIsLoading(false);
     showNotification(language === "JP" ? "コピーしました" : "Copied");
   };
 
-  const handleToggleFavoriteImage = async (targetImg: ImageRecord) => {
-    let favId = favoriteDatasetId;
-    if (!favId) {
-      // Find existing favorite dataset by name or create one
-      const existing = datasets.find(
-        (d) =>
-          d.name.includes("★") ||
-          d.name.toUpperCase().includes("FAVORITE") ||
-          d.name.toUpperCase().includes("FAV") ||
-          d.name.includes("お気に入り") ||
-          d.name.includes("推し")
-      );
-      if (existing) {
-        favId = existing.id;
-        setFavoriteDatasetId(existing.id);
-      } else {
-        const newDs = await createDataset("★ FAVORITES");
-        favId = newDs.id;
-        setFavoriteDatasetId(newDs.id);
-        await loadDatasets();
+  const handleToggleFavoriteDatasetSlot = (dsId: string) => {
+    const dsName = datasets.find((d) => d.id === dsId)?.name || "";
+    if (favoriteDatasetIds.includes(dsId)) {
+      const next = favoriteDatasetIds.filter((id) => id !== dsId);
+      setFavoriteDatasetIds(next);
+      if (favoriteDatasetId === dsId) {
+        setFavoriteDatasetId(next[0] || null);
       }
+      showNotification(
+        language === "JP"
+          ? `お気に入り枠から解除: ${dsName}`
+          : `Removed favorite slot: ${dsName}`
+      );
+      return;
     }
 
-    // 1. When currently inside the favorite dataset
+    if (favoriteDatasetIds.length < MAX_FAVORITE_SLOTS) {
+      const next = [...favoriteDatasetIds, dsId];
+      setFavoriteDatasetIds(next);
+      if (!favoriteDatasetId) {
+        setFavoriteDatasetId(dsId);
+      }
+      showNotification(
+        language === "JP"
+          ? `お気に入り枠に登録 (${next.length}/${MAX_FAVORITE_SLOTS}): ${dsName}`
+          : `Added favorite slot (${next.length}/${MAX_FAVORITE_SLOTS}): ${dsName}`
+      );
+      return;
+    }
+
+    setSwapFavoriteTargetId(dsId);
+    setSwapAsMainChecked(false);
+  };
+
+  const handleSwapFavoriteSlot = (oldFavId: string) => {
+    if (!swapFavoriteTargetId) return;
+    const newName = datasets.find((d) => d.id === swapFavoriteTargetId)?.name || "";
+    const next = favoriteDatasetIds.map((id) => (id === oldFavId ? swapFavoriteTargetId : id));
+    setFavoriteDatasetIds(next);
+    if (favoriteDatasetId === oldFavId || swapAsMainChecked) {
+      setFavoriteDatasetId(swapFavoriteTargetId);
+    }
+    setSwapFavoriteTargetId(null);
+    setSwapAsMainChecked(false);
+    showNotification(
+      language === "JP"
+        ? `お気に入り枠を入れ替えました: ${newName}`
+        : `Swapped favorite slot: ${newName}`
+    );
+  };
+
+  const handleSetMainFavoriteDataset = (dsId: string) => {
+    const dsName = datasets.find((d) => d.id === dsId)?.name || "";
+    if (!favoriteDatasetIds.includes(dsId)) {
+      if (favoriteDatasetIds.length < MAX_FAVORITE_SLOTS) {
+        setFavoriteDatasetIds((prev) => [...prev, dsId]);
+      } else {
+        setSwapFavoriteTargetId(dsId);
+        setSwapAsMainChecked(true);
+        return;
+      }
+    }
+    setFavoriteDatasetId(dsId);
+    showNotification(
+      language === "JP"
+        ? `メインお気に入りを変更: ${dsName}`
+        : `Main favorite: ${dsName}`
+    );
+  };
+
+  const ensureMainFavoriteDataset = async (): Promise<{ mainId: string; allIds: string[] }> => {
+    if (favoriteDatasetId && favoriteDatasetIds.includes(favoriteDatasetId)) {
+      return { mainId: favoriteDatasetId, allIds: favoriteDatasetIds };
+    }
+    if (favoriteDatasetIds.length > 0) {
+      const firstId = favoriteDatasetIds[0];
+      setFavoriteDatasetId(firstId);
+      return { mainId: firstId, allIds: favoriteDatasetIds };
+    }
+    const existing = datasets.find(
+      (d) =>
+        d.name.includes("★") ||
+        d.name.toUpperCase().includes("FAVORITE") ||
+        d.name.toUpperCase().includes("FAV") ||
+        d.name.includes("お気に入り") ||
+        d.name.includes("推し")
+    );
+    if (existing) {
+      const next = [existing.id];
+      setFavoriteDatasetIds(next);
+      setFavoriteDatasetId(existing.id);
+      return { mainId: existing.id, allIds: next };
+    }
+    const newDs = await createDataset("★ FAVORITES");
+    const next = [newDs.id];
+    setFavoriteDatasetIds(next);
+    setFavoriteDatasetId(newDs.id);
+    await loadDatasets();
+    return { mainId: newDs.id, allIds: next };
+  };
+
+  const handleToggleFavoriteImage = async (targetImg: ImageRecord) => {
+    const { mainId: favId, allIds } = await ensureMainFavoriteDataset();
+    const favName = datasets.find((d) => d.id === favId)?.name || "MAIN";
+
+    // 1. When currently inside the main favorite dataset
     if (activeDatasetId === favId) {
       setIsLoading(true);
       await deleteImage(targetImg.id);
 
-      // Keep the current list in memory or remove from list, but retain selectedImage in fullscreen
       const remaining = images.filter((i) => i.id !== targetImg.id);
       setImages(remaining);
 
-      // Keep the un-favorited image in view (do not jump to next image or close fullscreen)
       setIsCurrentFavorited(false);
       await loadDatasets();
+      await refreshFavoritedMap(allIds);
       setIsLoading(false);
-      showNotification(language === "JP" ? "お気に入りから解除しました" : "Removed from favorites");
+      showNotification(
+        language === "JP"
+          ? `お気に入り(${favName})から解除しました`
+          : `Removed from ${favName}`
+      );
       return;
     }
 
@@ -5135,7 +5376,6 @@ Images imported: ${importedImages}`);
     );
 
     if (existing) {
-      // Image is already in favorite dataset -> REMOVE it!
       setIsLoading(true);
       await deleteImage(existing.id);
       setIsCurrentFavorited(false);
@@ -5145,10 +5385,14 @@ Images imported: ${importedImages}`);
         return next;
       });
       await loadDatasets();
+      await refreshFavoritedMap(allIds);
       setIsLoading(false);
-      showNotification(language === "JP" ? "お気に入りから解除しました" : "Removed from favorites");
+      showNotification(
+        language === "JP"
+          ? `お気に入り(${favName})から解除しました`
+          : `Removed from ${favName}`
+      );
     } else {
-      // Image is not yet in favorite dataset -> ADD it!
       setIsLoading(true);
       await copyImagesToDataset([targetImg.id], favId);
       setIsCurrentFavorited(true);
@@ -5158,9 +5402,126 @@ Images imported: ${importedImages}`);
         return next;
       });
       await loadDatasets();
+      await refreshFavoritedMap(allIds);
       setIsLoading(false);
-      showNotification(language === "JP" ? "お気に入りに追加しました" : "Added to favorites");
+      showNotification(
+        language === "JP"
+          ? `お気に入り(${favName})に追加しました`
+          : `Added to ${favName}`
+      );
     }
+  };
+
+  const handleSetImageFavoriteSlot = async (
+    targetImg: ImageRecord,
+    favId: string,
+    shouldInclude: boolean
+  ) => {
+    const slotKey = `${targetImg.id}::${favId}`;
+    if (busyFavSlots.has(slotKey)) return;
+    setBusyFavSlots((prev) => {
+      const next = new Set(prev);
+      next.add(slotKey);
+      return next;
+    });
+    try {
+      const favName = datasets.find((d) => d.id === favId)?.name || "";
+      if (shouldInclude) {
+        const favImages = await getImagesByDataset(favId);
+        const already = favImages.some(
+          (fi) =>
+            fi.id === `${favId}-${targetImg.name}-${targetImg.lastModified}-${targetImg.size}` ||
+            (fi.name === targetImg.name &&
+              fi.size === targetImg.size &&
+              fi.lastModified === targetImg.lastModified)
+        );
+        if (!already) {
+          await copyImagesToDataset([targetImg.id], favId);
+        }
+        if (favId === favoriteDatasetId && selectedImage?.id === targetImg.id) {
+          setIsCurrentFavorited(true);
+        }
+        showNotification(
+          language === "JP" ? `「${favName}」に追加しました` : `Added to "${favName}"`
+        );
+      } else {
+        if (activeDatasetId === favId) {
+          await deleteImage(targetImg.id);
+          setImages((prev) => prev.filter((i) => i.id !== targetImg.id));
+          if (favId === favoriteDatasetId && selectedImage?.id === targetImg.id) {
+            setIsCurrentFavorited(false);
+          }
+        } else {
+          const favImages = await getImagesByDataset(favId);
+          const matches = favImages.filter(
+            (fi) =>
+              fi.id === `${favId}-${targetImg.name}-${targetImg.lastModified}-${targetImg.size}` ||
+              (fi.name === targetImg.name &&
+                fi.size === targetImg.size &&
+                fi.lastModified === targetImg.lastModified)
+          );
+          for (const m of matches) {
+            await deleteImage(m.id);
+          }
+          if (favId === favoriteDatasetId && selectedImage?.id === targetImg.id) {
+            setIsCurrentFavorited(false);
+          }
+        }
+        showNotification(
+          language === "JP" ? `「${favName}」から解除しました` : `Removed from "${favName}"`
+        );
+      }
+      await loadDatasets();
+      await refreshFavoritedMap(favoriteDatasetIds);
+    } finally {
+      setBusyFavSlots((prev) => {
+        const next = new Set(prev);
+        next.delete(slotKey);
+        return next;
+      });
+    }
+  };
+
+  const handleCopySelectedToFavoriteSlots = async (targetFavIds: string[]) => {
+    if (selectedImageIds.size === 0 || targetFavIds.length === 0) return;
+    setIsLoading(true);
+    const idsToCopy: string[] = Array.from(selectedImageIds, (id) => String(id));
+    for (const fid of targetFavIds) {
+      await copyImagesToDataset(idsToCopy, fid);
+    }
+    setSelectedImageIds(new Set());
+    setLastSelectedIdx(null);
+    setIsSelectionMode(false);
+    setShowBulkFavPicker(null);
+    if (activeDatasetId) {
+      await loadImages(activeDatasetId);
+    }
+    await loadDatasets();
+    await refreshFavoritedMap(favoriteDatasetIds);
+    setIsLoading(false);
+    showNotification(
+      language === "JP"
+        ? `${targetFavIds.length}件のお気に入り枠へ登録しました`
+        : `Copied to ${targetFavIds.length} favorite slot(s)`
+    );
+  };
+
+  const openImageFavPicker = (
+    img: ImageRecord,
+    anchorEl: HTMLElement,
+    preferAbove = false
+  ) => {
+    const r = anchorEl.getBoundingClientRect();
+    setShowBulkFavPicker(null);
+    setFavPickerTarget((prev) =>
+      prev && prev.image.id === img.id
+        ? null
+        : {
+            image: img,
+            rect: { top: r.top, right: r.right, bottom: r.bottom, left: r.left },
+            preferAbove,
+          }
+    );
   };
 
   const handleRemoveSelectedFromFavorite = async () => {
@@ -5175,6 +5536,7 @@ Images imported: ${importedImages}`);
     setLastSelectedIdx(null);
     setIsSelectionMode(false);
     await loadDatasets();
+    await refreshFavoritedMap(favoriteDatasetIds);
     setIsLoading(false);
     showNotification(language === "JP" ? "お気に入りから解除しました" : "Removed from favorites");
   };
@@ -5211,7 +5573,7 @@ Images imported: ${importedImages}`);
     }
 
     // 3. Fallback: if img.datasetId is a valid non-favorite dataset
-    if (favoriteDatasetId && img.datasetId !== favoriteDatasetId) {
+    if (img.datasetId && !favoriteDatasetIds.includes(img.datasetId)) {
       const currentDs = datasets.find((d) => d.id === img.datasetId);
       if (currentDs) {
         return { dataset: currentDs, image: img };
@@ -6321,14 +6683,15 @@ Images imported: ${importedImages}`);
   ) => {
     const currentDs = datasets.find(d => d.id === activeDatasetId);
     const isCover = currentDs?.coverImageId === img.id;
-    const imgKey = `${img.name}-${img.size}-${img.lastModified}`;
-    const isFavorited =
-      (activeDatasetId && favoriteDatasetId && activeDatasetId === favoriteDatasetId) ||
-      favoritedKeys.has(imgKey) ||
-      favoritedKeys.has(img.id);
-
-    const isFavoriteDatasetView =
-      activeDatasetId && favoriteDatasetId && activeDatasetId === favoriteDatasetId;
+    const imgFavSlots = getImageFavoriteSlots(img);
+    const isInMainFav = Boolean(
+      favoriteDatasetId &&
+        ((activeDatasetId && activeDatasetId === favoriteDatasetId) || imgFavSlots.has(favoriteDatasetId))
+    );
+    const isFavorited = isInMainFav || imgFavSlots.size > 0;
+    const isFavoriteDatasetView = Boolean(
+      activeDatasetId && favoriteDatasetIds.includes(activeDatasetId)
+    );
     const showOriginButton =
       !isSelectionMode && (isFavoriteDatasetView || Boolean((img as any).originalDatasetId));
 
@@ -6674,24 +7037,80 @@ Images imported: ${importedImages}`);
                     </button>
                   )
                 )}
-                {/* Favorite Star Button in List View (Not shown when viewing the favorite dataset itself) */}
-                {favoriteDatasetId && activeDatasetId !== favoriteDatasetId && (
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleToggleFavoriteImage(img);
-                    }}
-                    onDoubleClick={(e) => e.stopPropagation()}
+                {/* Favorite Star & Multi-Slot Split Picker in List View */}
+                {favoriteDatasetId && (
+                  <div
                     className={cn(
-                      "p-1 flex items-center justify-center rounded transition-opacity flex-shrink-0 cursor-pointer",
-                      isFavorited
-                        ? "text-white opacity-90 hover:opacity-100"
-                        : "text-text-muted/50 hover:text-white opacity-30 group-hover/name:opacity-80"
+                      "inline-flex items-center h-5 rounded border transition-opacity shrink-0 overflow-hidden",
+                      favPickerTarget?.image.id === img.id
+                        ? "border-accent bg-accent/10 opacity-100"
+                        : isFavorited
+                        ? "border-panel-border/80 bg-panel-bg/60 opacity-90 hover:opacity-100"
+                        : "border-panel-border/50 bg-panel-bg/40 opacity-30 group-hover/name:opacity-90"
                     )}
-                    title={isFavorited ? t("Remove from favorites", "お気に入りから解除") : t("Add to favorites", "お気に入りに追加")}
                   >
-                    <Star size={12} strokeWidth={1.5} className="fill-none text-current" />
-                  </button>
+                    {activeDatasetId !== favoriteDatasetId && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleFavoriteImage(img);
+                        }}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                        className={cn(
+                          "h-full px-1.5 flex items-center justify-center gap-0.5 transition-colors cursor-pointer",
+                          isInMainFav
+                            ? "text-text-primary hover:bg-panel-border/40"
+                            : isFavorited
+                            ? "text-text-secondary hover:text-text-primary hover:bg-panel-border/40"
+                            : "text-text-muted hover:text-text-primary hover:bg-panel-border/40"
+                        )}
+                        title={
+                          isInMainFav
+                            ? t("Remove from Main Favorite", "メインお気に入りから解除")
+                            : t("Add to Main Favorite (1-click)", "メインお気に入りに追加（ワンクリック）")
+                        }
+                      >
+                        <Star
+                          size={11}
+                          strokeWidth={1.6}
+                          fill={isInMainFav ? "currentColor" : "none"}
+                          className="text-current"
+                        />
+                        {imgFavSlots.size > 0 && (
+                          <span className="text-[9px] font-mono tabular-nums text-text-muted leading-none">
+                            {imgFavSlots.size}
+                          </span>
+                        )}
+                      </button>
+                    )}
+                    {activeDatasetId !== favoriteDatasetId && favoriteDatasetIds.length > 0 && (
+                      <div className="w-px h-3 bg-panel-border/70 shrink-0" />
+                    )}
+                    {favoriteDatasetIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openImageFavPicker(img, e.currentTarget);
+                        }}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                        className={cn(
+                          "fav-picker-trigger w-4 h-full flex items-center justify-center transition-colors cursor-pointer",
+                          favPickerTarget?.image.id === img.id
+                            ? "text-accent bg-accent/15"
+                            : "text-text-muted hover:text-text-primary hover:bg-panel-border/40"
+                        )}
+                        title={t("Select Favorite Folders (Multiple allowed)", "登録先お気に入りフォルダーを選択（複数重複可）")}
+                      >
+                        {favPickerTarget?.image.id === img.id ? (
+                          <ChevronUp size={11} />
+                        ) : (
+                          <ChevronDown size={11} />
+                        )}
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 {showOriginButton && (
@@ -6762,37 +7181,103 @@ Images imported: ${importedImages}`);
         </div>
       )}
 
-      {/* Favorite Star Button on Image Cards (Not shown when viewing the favorite dataset itself) */}
-      {favoriteDatasetId && activeDatasetId !== favoriteDatasetId && !isSelectionMode && viewMode !== "list" && (
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            handleToggleFavoriteImage(img);
-          }}
-          onDoubleClick={(e) => e.stopPropagation()}
-          className={cn(
-            "absolute top-2 z-20 w-6 h-6 flex items-center justify-center rounded-full transition-all duration-150 backdrop-blur-xs cursor-pointer select-none",
-            showOriginButton ? "right-[72px]" : "right-2",
-            isFavorited
-              ? "bg-black/40 border border-white/30 text-white opacity-80 hover:opacity-100"
-              : "bg-black/20 hover:bg-black/40 border border-white/10 hover:border-white/25 text-white/40 hover:text-white opacity-25 group-hover:opacity-75"
-          )}
-          title={isFavorited ? t("Remove from favorites", "お気に入りから解除") : t("Add to favorites", "お気に入りに追加")}
-        >
-          <Star size={12} strokeWidth={1.5} className="fill-none text-current" />
-        </button>
-      )}
+      {/* Top-Right Action Controls on Image Cards (Favorite Split Button, Origin Jump, Secret) */}
+      {!isSelectionMode && viewMode !== "list" && (
+        <div className="absolute top-2 right-2 z-20 flex items-center gap-1">
+          {favoriteDatasetId &&
+            (activeDatasetId !== favoriteDatasetId || favoriteDatasetIds.length > 1) && (
+              <div
+                className={cn(
+                  "inline-flex items-center h-6 rounded backdrop-blur-xs border shadow-xs overflow-hidden transition-all duration-150",
+                  favPickerTarget?.image.id === img.id
+                    ? "bg-black/75 border-white/60 text-white opacity-100"
+                    : isInMainFav
+                    ? "bg-black/55 border-white/40 text-white opacity-90 hover:opacity-100"
+                    : isFavorited
+                    ? "bg-black/45 border-white/25 text-white/85 opacity-85 hover:opacity-100"
+                    : "bg-black/30 border-white/15 hover:border-white/35 text-white/55 hover:text-white opacity-25 group-hover:opacity-90"
+                )}
+              >
+                {activeDatasetId !== favoriteDatasetId && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleToggleFavoriteImage(img);
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    className="h-full min-w-[24px] px-1.5 flex items-center justify-center gap-0.5 hover:bg-white/10 transition-colors cursor-pointer select-none"
+                    title={
+                      isInMainFav
+                        ? t("Remove from Main Favorite", "メインお気に入りから解除")
+                        : t("Add to Main Favorite (1-click)", "メインお気に入りに追加（ワンクリック）")
+                    }
+                  >
+                    <Star
+                      size={11}
+                      strokeWidth={1.6}
+                      fill={isInMainFav ? "currentColor" : "none"}
+                      className="text-current"
+                    />
+                    {imgFavSlots.size > (isInMainFav ? 1 : 0) && (
+                      <span className="text-[9px] font-mono font-bold tabular-nums leading-none">
+                        {imgFavSlots.size}
+                      </span>
+                    )}
+                  </button>
+                )}
 
-      {/* Jump to Original Location Button (ONLY shown when viewing Favorite Dataset or favorited item) */}
-      {!isSelectionMode && viewMode !== "list" && showOriginButton && (
-        <button
-          onClick={(e) => handleJumpToOriginalLocation(img, e)}
-          onDoubleClick={(e) => e.stopPropagation()}
-          className="absolute top-2 right-2 z-20 w-6 h-6 flex items-center justify-center rounded-full transition-all duration-150 backdrop-blur-xs cursor-pointer select-none bg-black/30 hover:bg-black/60 border border-white/20 text-white/70 hover:text-white opacity-0 group-hover:opacity-100 shadow-sm"
-          title={t("Jump to original dataset/folder location", "この画像が本来入っている元のフォルダー（データセット）の場所へジャンプ")}
-        >
-          <RotateCcw size={12} strokeWidth={1.8} />
-        </button>
+                {activeDatasetId !== favoriteDatasetId && favoriteDatasetIds.length > 0 && (
+                  <div className="w-px h-3.5 bg-white/20 shrink-0" />
+                )}
+
+                {favoriteDatasetIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openImageFavPicker(img, e.currentTarget);
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    className={cn(
+                      "fav-picker-trigger w-5 h-full flex items-center justify-center transition-colors cursor-pointer select-none",
+                      favPickerTarget?.image.id === img.id
+                        ? "bg-white text-black"
+                        : "hover:bg-white/15 text-white/75 hover:text-white"
+                    )}
+                    title={t("Select Favorite Folders (Multiple allowed)", "お気に入り先を選択（複数重複登録可）")}
+                  >
+                    {favPickerTarget?.image.id === img.id ? (
+                      <ChevronUp size={11} />
+                    ) : (
+                      <ChevronDown size={11} />
+                    )}
+                  </button>
+                )}
+              </div>
+            )}
+
+          {showOriginButton && (
+            <button
+              type="button"
+              onClick={(e) => handleJumpToOriginalLocation(img, e)}
+              onDoubleClick={(e) => e.stopPropagation()}
+              className="w-6 h-6 flex items-center justify-center rounded transition-all duration-150 backdrop-blur-xs cursor-pointer select-none bg-black/35 hover:bg-black/65 border border-white/20 text-white/75 hover:text-white opacity-0 group-hover:opacity-100 shadow-sm"
+              title={t("Jump to original dataset/folder location", "この画像が本来入っている元のフォルダー（データセット）の場所へジャンプ")}
+            >
+              <RotateCcw size={12} strokeWidth={1.8} />
+            </button>
+          )}
+
+          {img.isHidden && (
+            <div
+              className="pointer-events-none text-amber-500/80 bg-root-bg/80 rounded p-0.5 backdrop-blur-sm"
+              title="Secret"
+            >
+              <EyeOff size={15} />
+            </div>
+          )}
+        </div>
       )}
 
       {/* Cover Image Indicator */}
@@ -6814,8 +7299,8 @@ Images imported: ${importedImages}`);
           </div>
         );
       })()}
-      
-      {img.isHidden && (
+
+      {(isSelectionMode || viewMode === "list") && img.isHidden && (
         <div className="absolute top-2 right-2 z-20 pointer-events-none text-amber-500/80 bg-root-bg/80 rounded p-0.5 backdrop-blur-sm" title="Secret">
           <EyeOff size={16} />
         </div>
@@ -7789,6 +8274,7 @@ Images imported: ${importedImages}`);
                   activeCategoryId={activeCategoryId}
                   expandedCategoryIds={expandedCategoryIds}
                   favoriteDatasetId={favoriteDatasetId}
+                  favoriteDatasetIds={favoriteDatasetIds}
                   sidebarFontSize={sidebarFontSize}
                   onSelectDataset={(id) => {
                     pendingScrollRestoreRef.current = null;
@@ -7818,7 +8304,11 @@ Images imported: ${importedImages}`);
                   onTogglePinDataset={handleTogglePinDataset}
                   onToggleFavorite={(id, e) => {
                     e.stopPropagation();
-                    setFavoriteDatasetId((prev) => (prev === id ? null : id));
+                    handleToggleFavoriteDatasetSlot(id);
+                  }}
+                  onSetMainFavorite={(id, e) => {
+                    e.stopPropagation();
+                    handleSetMainFavoriteDataset(id);
                   }}
                   onExportDataset={(id) => handleExportDatasets([id])}
                   onRenameDataset={handleRenameDatasetClick}
@@ -9634,23 +10124,53 @@ Images imported: ${importedImages}`);
                       </button>
                     )}
                     {favoriteDatasetId && selectedImageIds.size > 0 && (
-                      activeDatasetId === favoriteDatasetId ? (
-                        <button
-                          onClick={handleRemoveSelectedFromFavorite}
-                          className="text-[10px] uppercase font-mono tracking-wider transition-colors text-red-400 hover:text-red-300 px-2 py-0.5 bg-red-500/10 hover:bg-red-500/20 rounded mr-1 flex items-center gap-1"
-                          title={t("REMOVE FROM FAVORITES", "お気に入りから解除")}
-                        >
-                          <Star size={12} fill="none" /> REMOVE FROM FAV
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => handleCopySelected(favoriteDatasetId)}
-                          className="text-[10px] uppercase font-mono tracking-wider transition-colors text-yellow-500 hover:text-yellow-400 px-2 py-0.5 bg-yellow-500/10 hover:bg-yellow-500/20 rounded mr-1 flex items-center gap-1"
-                          title={t("COPY TO FAVORITE", "お気に入りにコピー")}
-                        >
-                          <Star size={12} fill="currentColor" /> COPY TO FAV
-                        </button>
-                      )
+                      <div className="inline-flex items-center gap-1 mr-1">
+                        {activeDatasetId && favoriteDatasetIds.includes(activeDatasetId) && (
+                          <button
+                            onClick={handleRemoveSelectedFromFavorite}
+                            className="text-[10px] uppercase font-mono tracking-wider transition-colors text-red-400 hover:text-red-300 px-2 py-0.5 bg-red-500/10 hover:bg-red-500/20 rounded flex items-center gap-1"
+                            title={t("REMOVE FROM FAVORITES", "お気に入りから解除")}
+                          >
+                            <Star size={12} fill="none" /> REMOVE FROM FAV
+                          </button>
+                        )}
+                        {activeDatasetId !== favoriteDatasetId && (
+                          <button
+                            onClick={() => handleCopySelected(favoriteDatasetId)}
+                            className="text-[10px] uppercase font-mono tracking-wider transition-colors text-amber-400 hover:text-amber-300 px-2 py-0.5 bg-amber-500/10 hover:bg-amber-500/20 rounded flex items-center gap-1"
+                            title={t("COPY TO MAIN FAVORITE", "メインお気に入りにコピー")}
+                          >
+                            <Star size={12} fill="currentColor" /> COPY TO FAV
+                          </button>
+                        )}
+                        {favoriteDatasetIds.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const r = e.currentTarget.getBoundingClientRect();
+                              setFavPickerTarget(null);
+                              setBulkFavSelectedSlots(
+                                new Set(
+                                  favoriteDatasetId && favoriteDatasetId !== activeDatasetId
+                                    ? [favoriteDatasetId]
+                                    : []
+                                )
+                              );
+                              setShowBulkFavPicker((prev) =>
+                                prev
+                                  ? null
+                                  : { rect: { top: r.top, right: r.right, bottom: r.bottom, left: r.left } }
+                              );
+                            }}
+                            className="fav-picker-trigger text-[10px] uppercase font-mono tracking-wider transition-colors text-text-primary px-2 py-0.5 bg-panel-bg border border-panel-border hover:border-accent rounded flex items-center gap-1 cursor-pointer"
+                            title={t("Copy selected images to multiple favorite folders", "選択した画像を複数のお気に入り枠へ一括登録")}
+                          >
+                            <span>SLOTS</span>
+                            <ChevronDown size={11} />
+                          </button>
+                        )}
+                      </div>
                     )}
                     <select
                       value={moveTargetId}
@@ -10957,6 +11477,7 @@ Images imported: ${importedImages}`);
                           totalImagesCount={totalImagesCount}
                           homeViewMode={homeViewMode}
                           favoriteDatasetId={favoriteDatasetId}
+                          favoriteDatasetIds={favoriteDatasetIds}
                           setHomeViewMode={setHomeViewMode}
                           onSelectCategory={(catId) => {
                             pendingScrollRestoreRef.current = null;
@@ -10988,6 +11509,14 @@ Images imported: ${importedImages}`);
                           onRenameCategory={handleOpenRenameCategoryModal}
                           onDeleteCategory={handleDeleteCategoryClick}
                           onTogglePinDataset={handleTogglePinDataset}
+                          onToggleFavorite={(id, e) => {
+                            e.stopPropagation();
+                            handleToggleFavoriteDatasetSlot(id);
+                          }}
+                          onSetMainFavorite={(id, e) => {
+                            e.stopPropagation();
+                            handleSetMainFavoriteDataset(id);
+                          }}
                           onCycleCoverPosition={handleCycleCoverPosition}
                           onCycleCategoryCoverPosition={handleCycleCategoryCoverPosition}
                           onSetCategoryCoverImage={handleSetCategoryAsCover}
@@ -12292,21 +12821,21 @@ Images imported: ${importedImages}`);
                   <Download size={18} />
                 </button>
               </div>
-              {/* Fullscreen Top Right Toolbar Group (Flex container to avoid overlapping buttons) */}
-              <div className="absolute top-6 right-6 z-50 flex items-center gap-2.5 pointer-events-auto">
+              {/* Fullscreen Top Right Toolbar Group (Industrial slightly-rounded square buttons + Theme-style split favorite button) */}
+              <div className="absolute top-6 right-6 z-50 flex items-center gap-2 pointer-events-auto">
                 {/* Jump to Original Location Button in Fullscreen */}
-                {selectedImage && (activeDatasetId === favoriteDatasetId || isCurrentFavorited || Boolean((selectedImage as any).originalDatasetId)) && (
+                {selectedImage && ((activeDatasetId && favoriteDatasetIds.includes(activeDatasetId)) || isCurrentFavorited || getImageFavoriteSlots(selectedImage).size > 0 || Boolean((selectedImage as any).originalDatasetId)) && (
                   <button
                     onClick={(e) => handleJumpToOriginalLocation(selectedImage, e)}
                     className={cn(
-                      "w-12 h-12 flex items-center justify-center rounded-full transition-all hover:scale-105 outline-none focus:outline-none backdrop-blur-md border shadow-md cursor-pointer",
+                      "w-11 h-11 flex items-center justify-center rounded-md transition-all outline-none focus:outline-none backdrop-blur-sm border shadow-sm cursor-pointer",
                       isFullscreenDarkText
-                        ? "bg-white/20 border-black/15 text-black hover:bg-white/40"
-                        : "bg-black/30 border-white/20 text-white hover:bg-black/50"
+                        ? "bg-white/20 border-black/15 text-black/80 hover:text-black hover:bg-white/40"
+                        : "bg-black/25 border-white/15 text-white/80 hover:text-white hover:bg-black/50"
                     )}
                     title={t("Jump to original dataset/folder location", "この画像が本来入っている元のフォルダー（データセット）の場所へジャンプ")}
                   >
-                    <RotateCcw size={22} strokeWidth={1.8} />
+                    <RotateCcw size={20} strokeWidth={1.8} />
                   </button>
                 )}
 
@@ -12318,14 +12847,14 @@ Images imported: ${importedImages}`);
                       handleSetAsCover(activeDatasetId, selectedImage);
                     }}
                     className={cn(
-                      "w-12 h-12 flex items-center justify-center rounded-full transition-all hover:scale-110 outline-none focus:outline-none backdrop-blur-sm border shadow-sm cursor-pointer",
+                      "w-11 h-11 flex items-center justify-center rounded-md transition-all outline-none focus:outline-none backdrop-blur-sm border shadow-sm cursor-pointer",
                       isFullscreenDarkText
-                        ? "bg-white/20 border-black/10 text-black/70 hover:text-black hover:bg-white/40"
-                        : "bg-black/20 border-white/10 text-white/70 hover:text-white hover:bg-black/40",
+                        ? "bg-white/20 border-black/15 text-black/70 hover:text-black hover:bg-white/40"
+                        : "bg-black/25 border-white/15 text-white/70 hover:text-white hover:bg-black/50",
                       datasets.find(d => d.id === activeDatasetId)?.coverImageId === selectedImage.id && (
                         isFullscreenDarkText
-                          ? "bg-amber-400/60 text-black border-amber-500/60"
-                          : "bg-amber-500/50 text-amber-300 border-amber-400/60"
+                          ? "bg-amber-400/50 text-black border-amber-500/60"
+                          : "bg-amber-500/35 text-amber-300 border-amber-400/60"
                       )
                     )}
                     title={
@@ -12335,40 +12864,106 @@ Images imported: ${importedImages}`);
                     }
                   >
                     <Bookmark 
-                      size={22} 
+                      size={20} 
                       className={datasets.find(d => d.id === activeDatasetId)?.coverImageId === selectedImage.id ? "text-amber-400" : "text-inherit"} 
                       fill={datasets.find(d => d.id === activeDatasetId)?.coverImageId === selectedImage.id ? "currentColor" : "none"} 
                     />
                   </button>
                 )}
 
-                {/* Favorite Star Button in Fullscreen */}
-                {favoriteDatasetId && selectedImage && (
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleToggleFavoriteImage(selectedImage);
-                    }}
-                    className={cn(
-                      "w-12 h-12 flex items-center justify-center rounded-full transition-all hover:scale-105 outline-none focus:outline-none backdrop-blur-sm border shadow-sm cursor-pointer",
-                      isFullscreenDarkText
-                        ? "bg-white/20 border-black/15 text-black/70 hover:text-black hover:bg-white/40"
-                        : "bg-black/20 border-white/15 text-white/70 hover:text-white hover:bg-black/40",
-                      isCurrentFavorited && (
+                {/* Favorite Split Button (Left: 1-click MAIN ★ | Right: Multi-slot Checkbox Dropdown) */}
+                {favoriteDatasetId && selectedImage && (() => {
+                  const fsSlots = getImageFavoriteSlots(selectedImage);
+                  const fsInMain = isCurrentFavorited || (favoriteDatasetId ? fsSlots.has(favoriteDatasetId) : false);
+                  const isPickerOpen = favPickerTarget?.image.id === selectedImage.id;
+                  return (
+                    <div
+                      className={cn(
+                        "inline-flex items-center h-11 rounded-md backdrop-blur-sm border shadow-sm overflow-hidden transition-all",
                         isFullscreenDarkText
-                          ? "bg-black/10 text-black border-black/30 font-bold"
-                          : "bg-white/20 text-white border-white/40 font-bold"
-                      )
-                    )}
-                    title={isCurrentFavorited ? t("REMOVE FROM FAVORITES", "お気に入りから解除") : t("ADD TO FAVORITES", "お気に入りに追加")}
-                  >
-                    <Star 
-                      size={22} 
-                      strokeWidth={1.5}
-                      className={isCurrentFavorited ? (isFullscreenDarkText ? "text-black fill-none" : "text-white fill-none") : "text-inherit fill-none"} 
-                    />
-                  </button>
-                )}
+                          ? "bg-white/20 border-black/15 text-black/80"
+                          : "bg-black/25 border-white/15 text-white/80",
+                        fsInMain && (
+                          isFullscreenDarkText
+                            ? "bg-black/10 border-black/35 text-black"
+                            : "bg-white/15 border-white/35 text-white"
+                        ),
+                        isPickerOpen && (
+                          isFullscreenDarkText
+                            ? "border-black/60"
+                            : "border-white/60"
+                        )
+                      )}
+                    >
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleFavoriteImage(selectedImage);
+                        }}
+                        className={cn(
+                          "w-11 h-full flex items-center justify-center relative cursor-pointer transition-colors outline-none focus:outline-none",
+                          isFullscreenDarkText
+                            ? "hover:bg-white/30 hover:text-black"
+                            : "hover:bg-white/10 hover:text-white"
+                        )}
+                        title={
+                          fsInMain
+                            ? t("REMOVE FROM MAIN FAVORITE", "メインお気に入りから解除")
+                            : t("ADD TO MAIN FAVORITE", "メインお気に入りに追加")
+                        }
+                      >
+                        <Star
+                          size={20}
+                          strokeWidth={1.6}
+                          fill={fsInMain ? "currentColor" : "none"}
+                          className="text-inherit"
+                        />
+                        {fsSlots.size > 0 && (
+                          <span
+                            className={cn(
+                              "absolute bottom-1 right-1 text-[9px] font-mono font-bold tabular-nums leading-none",
+                              isFullscreenDarkText ? "text-black/80" : "text-white/90"
+                            )}
+                          >
+                            {fsSlots.size}
+                          </span>
+                        )}
+                      </button>
+
+                      {favoriteDatasetIds.length > 0 && (
+                        <>
+                          <div
+                            className={cn(
+                              "w-px h-6 shrink-0",
+                              isFullscreenDarkText ? "bg-black/15" : "bg-white/20"
+                            )}
+                          />
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openImageFavPicker(selectedImage, e.currentTarget, false);
+                            }}
+                            className={cn(
+                              "fav-picker-trigger w-6 h-full flex items-center justify-center cursor-pointer transition-colors outline-none focus:outline-none",
+                              isPickerOpen
+                                ? isFullscreenDarkText
+                                  ? "bg-black text-white"
+                                  : "bg-white/25 text-white"
+                                : isFullscreenDarkText
+                                ? "text-black/70 hover:text-black hover:bg-white/30"
+                                : "text-white/70 hover:text-white hover:bg-white/10"
+                            )}
+                            title={t("Select Favorite Folders (Multiple allowed)", "お気に入り登録先を選択（複数重複可）")}
+                          >
+                            {isPickerOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Portrait Mode Toggle Button */}
                 <button
@@ -12379,44 +12974,44 @@ Images imported: ${importedImages}`);
                     else setPortraitMode("off");
                   }}
                   className={cn(
-                    "w-12 h-12 flex items-center justify-center rounded-full transition-all hover:scale-110 outline-none focus:outline-none backdrop-blur-sm border shadow-sm",
+                    "w-11 h-11 flex items-center justify-center rounded-md transition-all outline-none focus:outline-none backdrop-blur-sm border shadow-sm cursor-pointer",
                     isFullscreenDarkText
-                      ? "bg-white/20 border-black/10 text-black/70 hover:text-black hover:bg-white/40"
-                      : "bg-black/20 border-white/10 text-white/70 hover:text-white hover:bg-black/40",
-                    portraitMode !== "off" && (isFullscreenDarkText ? "bg-white/50 text-black border-black/20" : "bg-black/50 text-white border-white/20")
+                      ? "bg-white/20 border-black/15 text-black/70 hover:text-black hover:bg-white/40"
+                      : "bg-black/25 border-white/15 text-white/70 hover:text-white hover:bg-black/50",
+                    portraitMode !== "off" && (isFullscreenDarkText ? "bg-white/50 text-black border-black/30" : "bg-white/15 text-white border-white/35")
                   )}
                   title={t("Portrait Mode (P)", "ポートレート切替 (P)")}
                 >
-                  <MonitorSmartphone size={24} className={cn("transition-transform duration-300", portraitMode === "left" ? "-rotate-90" : portraitMode === "right" ? "rotate-90" : "")} />
+                  <MonitorSmartphone size={21} className={cn("transition-transform duration-300", portraitMode === "left" ? "-rotate-90" : portraitMode === "right" ? "rotate-90" : "")} />
                 </button>
 
                 {/* Borderless Toggle Button */}
                 <button
                   onClick={(e) => { e.stopPropagation(); toggleAppFullscreen(); }}
                   className={cn(
-                    "w-12 h-12 flex items-center justify-center rounded-full transition-all hover:scale-110 outline-none focus:outline-none backdrop-blur-sm border shadow-sm",
+                    "w-11 h-11 flex items-center justify-center rounded-md transition-all outline-none focus:outline-none backdrop-blur-sm border shadow-sm cursor-pointer",
                     isFullscreenDarkText
-                      ? "bg-white/20 border-black/10 text-black/70 hover:text-black hover:bg-white/40"
-                      : "bg-black/20 border-white/10 text-white/70 hover:text-white hover:bg-black/40",
-                    isAppFullscreen && (isFullscreenDarkText ? "bg-white/50 text-black border-black/20" : "bg-black/50 text-white border-white/20")
+                      ? "bg-white/20 border-black/15 text-black/70 hover:text-black hover:bg-white/40"
+                      : "bg-black/25 border-white/15 text-white/70 hover:text-white hover:bg-black/50",
+                    isAppFullscreen && (isFullscreenDarkText ? "bg-white/50 text-black border-black/30" : "bg-white/15 text-white border-white/35")
                   )}
                   title={t("Borderless (F / Numpad /)", "ボーダレス (F / テンキー /)")}
                 >
-                  {isAppFullscreen ? <Minimize size={24} /> : <Maximize size={24} />}
+                  {isAppFullscreen ? <Minimize size={21} /> : <Maximize size={21} />}
                 </button>
 
                 {/* Close Button */}
                 <button
                   onClick={() => setIsFullscreen(false)}
                   className={cn(
-                    "w-12 h-12 flex items-center justify-center rounded-full transition-all hover:scale-110 outline-none focus:outline-none backdrop-blur-sm border shadow-sm",
+                    "w-11 h-11 flex items-center justify-center rounded-md transition-all outline-none focus:outline-none backdrop-blur-sm border shadow-sm cursor-pointer",
                     isFullscreenDarkText
-                      ? "bg-white/20 border-black/10 text-black/70 hover:text-black hover:bg-white/40"
-                      : "bg-black/20 border-white/10 text-white/70 hover:text-white hover:bg-black/40"
+                      ? "bg-white/20 border-black/15 text-black/70 hover:text-black hover:bg-white/40"
+                      : "bg-black/25 border-white/15 text-white/70 hover:text-white hover:bg-black/50"
                   )}
                   title={t("Close (Esc)", "閉じる (Esc)")}
                 >
-                  <X size={26} />
+                  <X size={22} />
                 </button>
               </div>
 
@@ -12434,6 +13029,344 @@ Images imported: ${importedImages}`);
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Swap Favorite Dataset Slot Modal (Max 5 Slots) */}
+      <AnimatePresence>
+        {swapFavoriteTargetId && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[135] bg-root-bg/80 flex items-center justify-center p-6 backdrop-blur-sm"
+            onClick={() => setSwapFavoriteTargetId(null)}
+          >
+            <div
+              className="bg-panel-bg border border-panel-border p-5 font-mono w-[460px] max-w-full shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between mb-3 pb-2 border-b border-panel-border">
+                <h2 className="text-text-primary uppercase flex items-center gap-2 font-bold text-xs tracking-wider">
+                  <Star size={15} className="text-amber-400" fill="currentColor" />
+                  {t("FAVORITE SLOTS FULL (MAX 5)", "お気に入り枠の入れ替え（最大5つ）")}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setSwapFavoriteTargetId(null)}
+                  className="text-text-muted hover:text-text-primary p-0.5 cursor-pointer"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+
+              <div className="text-[11px] text-text-secondary mb-3 space-y-1">
+                <p>
+                  {t(
+                    "Maximum 5 favorite folders are registered. Select a slot below to replace with:",
+                    "お気に入り枠は最大5つまで登録可能です。以下の枠から入れ替えるフォルダーを選択してください："
+                  )}
+                </p>
+                <div className="px-2.5 py-1.5 bg-root-bg border border-accent/40 text-accent font-bold truncate text-xs flex items-center gap-1.5">
+                  <Layers size={13} className="shrink-0" />
+                  <span className="truncate">
+                    {datasets.find((d) => d.id === swapFavoriteTargetId)?.name || ""}
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 mb-4 max-h-[260px] overflow-y-auto">
+                {favoriteDatasetIds.map((fid, idx) => {
+                  const fDs = datasets.find((d) => d.id === fid);
+                  const isMain = fid === favoriteDatasetId;
+                  return (
+                    <div
+                      key={fid}
+                      className="flex items-center justify-between gap-2 px-2.5 py-2 bg-root-bg/70 border border-panel-border hover:border-accent/60 transition-colors"
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <span className="text-[10px] text-text-muted tabular-nums w-4 shrink-0">
+                          {idx + 1}.
+                        </span>
+                        <Star
+                          size={12}
+                          fill="currentColor"
+                          className={isMain ? "text-amber-400 shrink-0" : "text-text-secondary shrink-0"}
+                        />
+                        <span className="text-xs text-text-primary truncate font-medium">
+                          {fDs?.name || fid}
+                        </span>
+                        {isMain && (
+                          <span className="px-1 py-0 text-[8px] font-bold border border-amber-500/40 bg-amber-500/10 text-amber-400 rounded-xs shrink-0">
+                            MAIN
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleSwapFavoriteSlot(fid)}
+                        className="px-2.5 py-1 text-[10px] font-bold border border-panel-border hover:border-accent hover:bg-accent/15 text-text-primary hover:text-accent transition-colors shrink-0 cursor-pointer"
+                      >
+                        {t("REPLACE", "入れ替え")}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-panel-border">
+                <label className="flex items-center gap-2 text-[11px] text-text-secondary cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={swapAsMainChecked}
+                    onChange={(e) => setSwapAsMainChecked(e.target.checked)}
+                    className="accent-accent"
+                  />
+                  <span>{t("Set new folder as MAIN", "新しいフォルダーをメインに設定")}</span>
+                </label>
+                <SolidButton
+                  onClick={() => setSwapFavoriteTargetId(null)}
+                  className="bg-transparent border-panel-border text-text-secondary hover:text-text-primary text-[11px] px-3 py-1"
+                >
+                  {t("CANCEL", "キャンセル")}
+                </SolidButton>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Portal: Per-Image Multi-Slot Favorite Checkbox Picker */}
+      {favPickerTarget &&
+        favoriteDatasetIds.length > 0 &&
+        createPortal(
+          (() => {
+            const popWidth = 276;
+            const estHeight = 56 + favoriteDatasetIds.length * 34 + 30;
+            const left = Math.min(
+              Math.max(12, favPickerTarget.rect.right - popWidth),
+              window.innerWidth - popWidth - 12
+            );
+            const spaceBelow = window.innerHeight - favPickerTarget.rect.bottom;
+            const placeAbove =
+              favPickerTarget.preferAbove ||
+              (spaceBelow < estHeight + 16 && favPickerTarget.rect.top > estHeight + 16);
+            const top = placeAbove
+              ? Math.max(12, favPickerTarget.rect.top - estHeight - 6)
+              : Math.min(window.innerHeight - estHeight - 12, favPickerTarget.rect.bottom + 6);
+            const imgSlots = getImageFavoriteSlots(favPickerTarget.image);
+
+            return (
+              <div
+                style={{ top, left, width: popWidth }}
+                className="fav-picker-popover fixed z-[145] bg-panel-bg border border-panel-border shadow-2xl font-mono text-xs select-none"
+                onClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-panel-border bg-root-bg/60">
+                  <span className="text-[10px] font-bold text-text-secondary tracking-wider uppercase flex items-center gap-1.5">
+                    <Star size={11} className="text-amber-400" fill="currentColor" />
+                    {t("FAVORITE SLOTS", "お気に入り登録先（重複可）")}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setFavPickerTarget(null)}
+                    className="text-text-muted hover:text-text-primary p-0.5 cursor-pointer"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+
+                <div className="py-1 max-h-[240px] overflow-y-auto divide-y divide-panel-border/40">
+                  {favoriteDatasetIds.map((fid) => {
+                    const ds = datasets.find((d) => d.id === fid);
+                    if (!ds) return null;
+                    const isChecked = imgSlots.has(fid);
+                    const isMain = fid === favoriteDatasetId;
+                    const isBusy = busyFavSlots.has(`${favPickerTarget.image.id}::${fid}`);
+                    return (
+                      <div
+                        key={fid}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-panel-border/35 transition-colors"
+                      >
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() =>
+                            handleSetImageFavoriteSlot(favPickerTarget.image, fid, !isChecked)
+                          }
+                          className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer disabled:opacity-50"
+                        >
+                          <span
+                            className={cn(
+                              "w-4 h-4 border flex items-center justify-center shrink-0 transition-colors",
+                              isChecked
+                                ? "bg-accent border-accent text-accent-text"
+                                : "border-panel-border bg-root-bg text-transparent"
+                            )}
+                          >
+                            <Check size={11} strokeWidth={3} />
+                          </span>
+                          <span
+                            className={cn(
+                              "truncate text-[11px]",
+                              isChecked ? "text-text-primary font-bold" : "text-text-secondary"
+                            )}
+                            title={ds.name}
+                          >
+                            {ds.name}
+                          </span>
+                          <span className="text-[9px] text-text-muted tabular-nums shrink-0">
+                            ({datasetCounts[fid] || 0})
+                          </span>
+                        </button>
+
+                        {isMain ? (
+                          <span className="px-1 py-0 text-[8px] font-bold border border-amber-500/40 bg-amber-500/10 text-amber-400 rounded-xs shrink-0">
+                            MAIN
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleSetMainFavoriteDataset(fid)}
+                            className="px-1 py-0 text-[8px] border border-panel-border text-text-muted hover:text-text-primary hover:border-accent/60 rounded-xs shrink-0 cursor-pointer"
+                            title={t("Set as Main Favorite", "メインお気に入りに設定")}
+                          >
+                            SET MAIN
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="px-2.5 py-1 border-t border-panel-border/70 bg-root-bg/40 text-[9px] text-text-muted flex items-center justify-between">
+                  <span>{t("Check multiple to duplicate", "複数チェックで重複登録")}</span>
+                  <span className="tabular-nums">
+                    {imgSlots.size}/{favoriteDatasetIds.length}
+                  </span>
+                </div>
+              </div>
+            );
+          })(),
+          document.body
+        )}
+
+      {/* Portal: Bulk Selection Multi-Slot Copy Picker */}
+      {showBulkFavPicker &&
+        favoriteDatasetIds.length > 0 &&
+        createPortal(
+          (() => {
+            const popWidth = 280;
+            const estHeight = 60 + favoriteDatasetIds.length * 34 + 44;
+            const left = Math.min(
+              Math.max(12, showBulkFavPicker.rect.left),
+              window.innerWidth - popWidth - 12
+            );
+            const spaceBelow = window.innerHeight - showBulkFavPicker.rect.bottom;
+            const placeAbove =
+              spaceBelow < estHeight + 16 && showBulkFavPicker.rect.top > estHeight + 16;
+            const top = placeAbove
+              ? Math.max(12, showBulkFavPicker.rect.top - estHeight - 6)
+              : Math.min(window.innerHeight - estHeight - 12, showBulkFavPicker.rect.bottom + 6);
+
+            return (
+              <div
+                style={{ top, left, width: popWidth }}
+                className="fav-picker-popover fixed z-[145] bg-panel-bg border border-panel-border shadow-2xl font-mono text-xs select-none"
+                onClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-panel-border bg-root-bg/60">
+                  <span className="text-[10px] font-bold text-text-secondary tracking-wider uppercase">
+                    {t(
+                      `COPY ${selectedImageIds.size} ITEMS TO SLOTS`,
+                      `選択${selectedImageIds.size}枚をお気に入り枠へ登録`
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowBulkFavPicker(null)}
+                    className="text-text-muted hover:text-text-primary p-0.5 cursor-pointer"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+
+                <div className="py-1 max-h-[240px] overflow-y-auto divide-y divide-panel-border/40">
+                  {favoriteDatasetIds.map((fid) => {
+                    const ds = datasets.find((d) => d.id === fid);
+                    if (!ds) return null;
+                    const checked = bulkFavSelectedSlots.has(fid);
+                    const isMain = fid === favoriteDatasetId;
+                    return (
+                      <div
+                        key={fid}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-panel-border/35 transition-colors"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBulkFavSelectedSlots((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(fid)) next.delete(fid);
+                              else next.add(fid);
+                              return next;
+                            });
+                          }}
+                          className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <span
+                            className={cn(
+                              "w-4 h-4 border flex items-center justify-center shrink-0 transition-colors",
+                              checked
+                                ? "bg-accent border-accent text-accent-text"
+                                : "border-panel-border bg-root-bg text-transparent"
+                            )}
+                          >
+                            <Check size={11} strokeWidth={3} />
+                          </span>
+                          <span className="truncate text-[11px] text-text-primary">
+                            {ds.name}
+                          </span>
+                        </button>
+                        {isMain && (
+                          <span className="px-1 py-0 text-[8px] font-bold border border-amber-500/40 bg-amber-500/10 text-amber-400 rounded-xs shrink-0">
+                            MAIN
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="px-2.5 py-2 border-t border-panel-border bg-root-bg/50 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowBulkFavPicker(null)}
+                    className="px-2 py-1 text-[10px] text-text-muted hover:text-text-primary cursor-pointer"
+                  >
+                    {t("CANCEL", "キャンセル")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bulkFavSelectedSlots.size === 0}
+                    onClick={() =>
+                      handleCopySelectedToFavoriteSlots(Array.from(bulkFavSelectedSlots))
+                    }
+                    className={cn(
+                      "px-2.5 py-1 text-[10px] font-bold border transition-colors cursor-pointer",
+                      bulkFavSelectedSlots.size > 0
+                        ? "bg-accent text-accent-text border-accent hover:opacity-90"
+                        : "border-panel-border text-text-muted opacity-40 cursor-not-allowed"
+                    )}
+                  >
+                    {t("COPY SELECTED", "チェック先へ登録")} ({bulkFavSelectedSlots.size})
+                  </button>
+                </div>
+              </div>
+            );
+          })(),
+          document.body
+        )}
 
       {/* New/Rename Dataset Modal */}
       <AnimatePresence>
