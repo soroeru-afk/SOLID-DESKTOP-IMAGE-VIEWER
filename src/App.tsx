@@ -3471,6 +3471,23 @@ function createPRNG(seed: number) {
     viewMode !== "free" &&
     (activeDatasetId !== null || isCategoryImagesView || isScopeExtractView);
 
+  // 一覧表示（SQUARE / UNIFORM / MASONRY）で最大サイズ時も「最低2列」を維持するための上限計算
+  const availableGridWidth = Math.max(300, containerWidth - 54);
+  const twoColMaxScale =
+    containerWidth >= 520
+      ? Math.max(60, Math.floor((availableGridWidth - gridGap) / 2))
+      : availableGridWidth;
+  const effectiveGridScale =
+    containerWidth >= 520 ? Math.min(itemScale, twoColMaxScale) : itemScale;
+  const sliderMaxScale =
+    viewMode === "free" ? 1200 : Math.max(750, twoColMaxScale);
+  const displayedScalePx =
+    viewMode === "free"
+      ? itemScale
+      : viewMode === "list"
+        ? Math.max(60, Math.min(itemScale, containerWidth > 320 ? containerWidth - 200 : itemScale))
+        : effectiveGridScale;
+
   const sizeGroupedSections = useMemo(() => {
     if (!isSizeGroupedActive || sortedImages.length === 0) return [];
     const grouped = new Map<string, LoadedImage[]>();
@@ -3481,10 +3498,9 @@ function createPRNG(seed: number) {
       else grouped.set(k, [img]);
     }
     const orderedBuckets = buildSizeBuckets(sortedImages, sizeFilterMode);
-    const availableWidth = containerWidth - 32 - 16;
     const colsCount = Math.max(
       1,
-      Math.floor((availableWidth + gridGap) / (itemScale + gridGap)),
+      Math.floor((availableGridWidth + gridGap) / (effectiveGridScale + gridGap)),
     );
 
     return orderedBuckets
@@ -3501,7 +3517,7 @@ function createPRNG(seed: number) {
         return { bucket, items, columns };
       })
       .filter((sec) => sec.items.length > 0);
-  }, [isSizeGroupedActive, sortedImages, sizeFilterMode, containerWidth, gridGap, itemScale, viewMode]);
+  }, [isSizeGroupedActive, sortedImages, sizeFilterMode, availableGridWidth, gridGap, effectiveGridScale, viewMode]);
 
   // SCATTER (スケーター) モード時の軽量化サンプリング (10枚〜100枚の上限可変設定 & シード固定シャッフル)
   const scatterImages = useMemo(() => {
@@ -3527,10 +3543,9 @@ function createPRNG(seed: number) {
 
   const masonryColumns = useMemo(() => {
     if (viewMode !== "grid-ma") return [];
-    const availableWidth = containerWidth - 32 - 16;
     const colsCount = Math.max(
       1,
-      Math.floor((availableWidth + gridGap) / (itemScale + gridGap)),
+      Math.floor((availableGridWidth + gridGap) / (effectiveGridScale + gridGap)),
     );
 
     const columns: ImageRecord[][] = Array.from(
@@ -3541,7 +3556,7 @@ function createPRNG(seed: number) {
       columns[i % colsCount].push(img);
     });
     return columns;
-  }, [sortedImages, viewMode, containerWidth, itemScale, gridGap]);
+  }, [sortedImages, viewMode, availableGridWidth, effectiveGridScale, gridGap]);
 
   const uniformAutoStats = useMemo(() => {
     const ratios: number[] = [];
@@ -7967,8 +7982,8 @@ Images imported: ${importedImages}`);
                   <input
                     type="range"
                     min="60"
-                    max="750"
-                    value={itemScale}
+                    max={sliderMaxScale}
+                    value={Math.min(itemScale, sliderMaxScale)}
                     onPointerDown={() => {
                       isSliderInteractingRef.current = true;
                       scaleAnchorRef.current = captureScrollAnchor();
@@ -8020,8 +8035,8 @@ Images imported: ${importedImages}`);
                     }}
                   />
                 </div>
-                <span className="text-[9px] text-text-primary w-9 text-right tabular-nums">
-                  {itemScale}px
+                <span className="text-[9px] text-text-primary w-10 text-right tabular-nums">
+                  {displayedScalePx}px
                 </span>
               </div>
             </>
@@ -8076,8 +8091,8 @@ Images imported: ${importedImages}`);
               <input
                 type="range"
                 min="60"
-                max="750"
-                value={itemScale}
+                max={sliderMaxScale}
+                value={Math.min(itemScale, sliderMaxScale)}
                 onPointerDown={() => {
                   isSliderInteractingRef.current = true;
                   scaleAnchorRef.current = captureScrollAnchor();
@@ -8134,7 +8149,7 @@ Images imported: ${importedImages}`);
                 }}
               />
             </div>
-            <span className="text-[10px] font-mono text-text-primary w-10 text-right">{itemScale}px</span>
+            <span className="text-[10px] font-mono text-text-primary w-12 text-right tabular-nums">{displayedScalePx}px</span>
           </div>
 
           <div className="flex items-center gap-2 h-full">
@@ -12596,13 +12611,13 @@ Images imported: ${importedImages}`);
                           style={{
                             ...(!isSizeGroupedActive && !searchQuery.trim() && viewMode === "grid-sq"
                               ? {
-                                  gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${itemScale}px), ${itemScale}px))`,
+                                  gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${effectiveGridScale}px), ${effectiveGridScale}px))`,
                                   gap: `${gridGap}px`,
                                 }
                               : {}),
                             ...(!isSizeGroupedActive && !searchQuery.trim() && viewMode === "grid-un"
                               ? {
-                                  gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${itemScale}px), 1fr))`,
+                                  gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${effectiveGridScale}px), 1fr))`,
                                   gap: `${gridGap}px`,
                                 }
                               : {}),
@@ -12653,15 +12668,15 @@ Images imported: ${importedImages}`);
                                              viewMode === "list" && "flex flex-col",
                                            )}
                                            style={{
-                                              ...(viewMode === "grid-sq" ? { gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${itemScale}px), ${itemScale}px))`, gap: `${gridGap}px` } : {}),
-                                              ...(viewMode === "grid-un" ? { gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${itemScale}px), 1fr))`, gap: `${gridGap}px` } : {}),
+                                              ...(viewMode === "grid-sq" ? { gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${effectiveGridScale}px), ${effectiveGridScale}px))`, gap: `${gridGap}px` } : {}),
+                                              ...(viewMode === "grid-un" ? { gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${effectiveGridScale}px), 1fr))`, gap: `${gridGap}px` } : {}),
                                               ...(viewMode === "grid-ma" ? { gap: `${gridGap}px` } : {}),
                                               ...(viewMode === "list" ? { gap: `${gridGap}px` } : {}),
                                            }}
                                          >
                                             {viewMode === "grid-ma" ? (
                                                 (() => {
-                                                  const colsCount = Math.max(1, Math.floor((containerWidth - 32 - 16 + gridGap) / (itemScale + gridGap)));
+                                                  const colsCount = Math.max(1, Math.floor((availableGridWidth + gridGap) / (effectiveGridScale + gridGap)));
                                                   const columns = Array.from({ length: colsCount }, () => [] as typeof sortedImages);
                                                   imgs.forEach((img, index) => {
                                                     columns[index % colsCount].push(img);
@@ -12751,13 +12766,13 @@ Images imported: ${importedImages}`);
                                         style={{
                                           ...(viewMode === "grid-sq"
                                             ? {
-                                                gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${itemScale}px), ${itemScale}px))`,
+                                                gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${effectiveGridScale}px), ${effectiveGridScale}px))`,
                                                 gap: `${gridGap}px`,
                                               }
                                             : {}),
                                           ...(viewMode === "grid-un"
                                             ? {
-                                                gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${itemScale}px), 1fr))`,
+                                                gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${effectiveGridScale}px), 1fr))`,
                                                 gap: `${gridGap}px`,
                                               }
                                             : {}),
