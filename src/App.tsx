@@ -2376,6 +2376,54 @@ export default function App() {
   }, [isAppFullscreen]);
 
   const [moveTargetId, setMoveTargetId] = useState<string>("");
+  const sendToGroups = useMemo(() => {
+    const groups: { key: string; label: string; items: DatasetRecord[] }[] = [];
+    const visitedCatIds = new Set<string>();
+    const visitedDsIds = new Set<string>();
+
+    const traverseCategory = (cat: CategoryRecord, pathNames: string[]) => {
+      if (visitedCatIds.has(cat.id)) return;
+      visitedCatIds.add(cat.id);
+      const currentPath = [...pathNames, cat.name];
+
+      const subCats = categories.filter((c) => c.parentId === cat.id);
+      for (const subCat of subCats) {
+        traverseCategory(subCat, currentPath);
+      }
+
+      const directDs = datasets.filter(
+        (d) => d.categoryId === cat.id && d.id !== activeDatasetId
+      );
+      if (directDs.length > 0) {
+        groups.push({
+          key: `cat-${cat.id}`,
+          label: `📁 ${currentPath.join(" > ")}`,
+          items: directDs,
+        });
+      }
+      for (const d of directDs) {
+        visitedDsIds.add(d.id);
+      }
+    };
+
+    const rootCats = categories.filter((c) => !c.parentId);
+    for (const cat of rootCats) {
+      traverseCategory(cat, []);
+    }
+
+    const rootDs = datasets.filter(
+      (d) => d.id !== activeDatasetId && (!d.categoryId || !visitedDsIds.has(d.id))
+    );
+    if (rootDs.length > 0) {
+      groups.push({
+        key: "root-unclassified",
+        label: t("── ALL IMAGE DATA (ROOT) ──", "── ALL IMAGE DATA (ルート / 未分類) ──"),
+        items: rootDs,
+      });
+    }
+
+    return groups;
+  }, [categories, datasets, activeDatasetId, t]);
   const [lastSelectedIdx, setLastSelectedIdx] = useState<number | null>(null);
   const [showDeleteDatasetModal, setShowDeleteDatasetModal] = useState(false);
   const [showDeleteImageModal, setShowDeleteImageModal] = useState(false);
@@ -10586,9 +10634,25 @@ Images imported: ${importedImages}`);
                       )}
                     >
                       <option value="" className="bg-white text-black">SEND TO...</option>
-                      {datasets.filter(d => d.id !== activeDatasetId).map(ds => (
-                        <option key={ds.id} value={ds.id} className="bg-white text-black">{ds.name}</option>
-                      ))}
+                      {sendToGroups.length === 1 && sendToGroups[0].key === "root-unclassified"
+                        ? sendToGroups[0].items.map((ds) => (
+                            <option key={ds.id} value={ds.id} className="bg-white text-black">
+                              {ds.name}
+                            </option>
+                          ))
+                        : sendToGroups.map((group) => (
+                            <optgroup
+                              key={group.key}
+                              label={group.label}
+                              className="bg-white text-neutral-600 font-bold"
+                            >
+                              {group.items.map((ds) => (
+                                <option key={ds.id} value={ds.id} className="bg-white text-black font-normal">
+                                  {ds.name}
+                                </option>
+                              ))}
+                            </optgroup>
+                          ))}
                     </select>
                     {moveTargetId && selectedImageIds.size > 0 && (
                       <>
