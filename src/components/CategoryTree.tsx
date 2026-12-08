@@ -694,7 +694,7 @@ export const CategoryTree: React.FC<CategoryTreeProps> = ({
                   ? t("MAIN FAVORITE (Click to remove slot)", "メインお気に入り（クリックで枠解除）")
                   : isFav
                   ? t("FAVORITE SLOT (Click to remove slot)", "お気に入り枠（クリックで枠解除）")
-                  : t("Register as Favorite Slot (Max 5)", "お気に入り枠に登録（最大5件）")
+                  : t("Register as Favorite Slot (Max 15)", "お気に入り枠に登録（最大15件）")
               }
             >
               <Star size={13} fill={isFav ? "currentColor" : "none"} />

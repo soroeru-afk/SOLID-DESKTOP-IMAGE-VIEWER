@@ -1948,7 +1948,7 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                                 "p-1 rounded transition-colors hover:bg-panel-border/50",
                                 isMainFav ? "text-amber-400" : isFav ? "text-text-primary" : "text-text-muted hover:text-amber-400"
                               )}
-                              title={isFav ? t("Remove from favorite slots", "お気に入り枠から解除") : t("Add to favorite slots (Max 5)", "お気に入り枠に追加（最大5件）")}
+                              title={isFav ? t("Remove from favorite slots", "お気に入り枠から解除") : t("Add to favorite slots (Max 15)", "お気に入り枠に追加（最大15件）")}
                             >
                               <Star size={13} fill={isFav ? "currentColor" : "none"} />
                             </button>
