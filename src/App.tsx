@@ -2376,7 +2376,7 @@ export default function App() {
   }, [isAppFullscreen]);
 
   const [moveTargetId, setMoveTargetId] = useState<string>("");
-  const sendToGroups = useMemo(() => {
+  const orderedDatasetGroups = useMemo(() => {
     const groups: { key: string; label: string; items: DatasetRecord[] }[] = [];
     const visitedCatIds = new Set<string>();
     const visitedDsIds = new Set<string>();
@@ -2391,9 +2391,7 @@ export default function App() {
         traverseCategory(subCat, currentPath);
       }
 
-      const directDs = datasets.filter(
-        (d) => d.categoryId === cat.id && d.id !== activeDatasetId
-      );
+      const directDs = datasets.filter((d) => d.categoryId === cat.id);
       if (directDs.length > 0) {
         groups.push({
           key: `cat-${cat.id}`,
@@ -2412,7 +2410,7 @@ export default function App() {
     }
 
     const rootDs = datasets.filter(
-      (d) => d.id !== activeDatasetId && (!d.categoryId || !visitedDsIds.has(d.id))
+      (d) => !d.categoryId || !visitedDsIds.has(d.id)
     );
     if (rootDs.length > 0) {
       groups.push({
@@ -2423,7 +2421,17 @@ export default function App() {
     }
 
     return groups;
-  }, [categories, datasets, activeDatasetId, t]);
+  }, [categories, datasets, t]);
+
+  const sendToGroups = useMemo(() => {
+    return orderedDatasetGroups
+      .map((g) => ({
+        ...g,
+        items: g.items.filter((d) => d.id !== activeDatasetId),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [orderedDatasetGroups, activeDatasetId]);
+
   const [lastSelectedIdx, setLastSelectedIdx] = useState<number | null>(null);
   const [showDeleteDatasetModal, setShowDeleteDatasetModal] = useState(false);
   const [showDeleteImageModal, setShowDeleteImageModal] = useState(false);
@@ -2446,6 +2454,15 @@ export default function App() {
     const legacySingle = localStorage.getItem("favoriteDatasetId");
     return legacySingle ? [legacySingle] : [];
   });
+  const addableFavoriteGroups = useMemo(() => {
+    const favSet = new Set(favoriteDatasetIds);
+    return orderedDatasetGroups
+      .map((g) => ({
+        ...g,
+        items: g.items.filter((d) => !favSet.has(d.id)),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [orderedDatasetGroups, favoriteDatasetIds]);
   const [favoriteDatasetId, setFavoriteDatasetId] = useState<string | null>(() => {
     const legacy = localStorage.getItem("favoriteDatasetId");
     if (legacy) return legacy;
@@ -2475,7 +2492,22 @@ export default function App() {
   } | null>(null);
   const [bulkFavSelectedSlots, setBulkFavSelectedSlots] = useState<Set<string>>(new Set());
   const [busyFavSlots, setBusyFavSlots] = useState<Set<string>>(new Set());
+  const [isEditingFavSlots, setIsEditingFavSlots] = useState(false);
+  const [isCreatingFavSlot, setIsCreatingFavSlot] = useState(false);
+  const [newFavSlotName, setNewFavSlotName] = useState("");
+  const [editingFavSlotId, setEditingFavSlotId] = useState<string | null>(null);
+  const [editingFavSlotName, setEditingFavSlotName] = useState("");
+  const [confirmDeleteFavSlotId, setConfirmDeleteFavSlotId] = useState<string | null>(null);
   const hasAutoDetectedFavoriteRef = useRef(false);
+
+  const resetFavPickerEditState = React.useCallback(() => {
+    setIsEditingFavSlots(false);
+    setIsCreatingFavSlot(false);
+    setNewFavSlotName("");
+    setEditingFavSlotId(null);
+    setEditingFavSlotName("");
+    setConfirmDeleteFavSlotId(null);
+  }, []);
 
   const refreshFavoritedMap = React.useCallback(async (targetFavIds: string[]) => {
     if (!targetFavIds || targetFavIds.length === 0) {
@@ -2628,11 +2660,29 @@ export default function App() {
       if (target?.closest(".fav-picker-popover") || target?.closest(".fav-picker-trigger")) return;
       setFavPickerTarget(null);
       setShowBulkFavPicker(null);
+      resetFavPickerEditState();
     };
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (confirmDeleteFavSlotId) {
+          setConfirmDeleteFavSlotId(null);
+          return;
+        }
+        if (editingFavSlotId) {
+          setEditingFavSlotId(null);
+          setEditingFavSlotName("");
+          return;
+        }
+        if (isCreatingFavSlot) {
+          setIsCreatingFavSlot(false);
+          setNewFavSlotName("");
+          return;
+        }
         setFavPickerTarget(null);
         setShowBulkFavPicker(null);
+        resetFavPickerEditState();
       }
     };
     const handleScroll = (e: Event) => {
@@ -2642,16 +2692,17 @@ export default function App() {
       }
       setFavPickerTarget(null);
       setShowBulkFavPicker(null);
+      resetFavPickerEditState();
     };
     window.addEventListener("mousedown", handleOutside);
-    window.addEventListener("keydown", handleKey);
+    window.addEventListener("keydown", handleKey, true);
     window.addEventListener("scroll", handleScroll, true);
     return () => {
       window.removeEventListener("mousedown", handleOutside);
-      window.removeEventListener("keydown", handleKey);
+      window.removeEventListener("keydown", handleKey, true);
       window.removeEventListener("scroll", handleScroll, true);
     };
-  }, [favPickerTarget, showBulkFavPicker]);
+  }, [favPickerTarget, showBulkFavPicker, confirmDeleteFavSlotId, editingFavSlotId, isCreatingFavSlot, resetFavPickerEditState]);
 
   // Custom Prompts/Modals because alert/prompt/confirm are unreliable in iframe
   const [showNewDatasetModal, setShowNewDatasetModal] = useState(false);
@@ -5728,6 +5779,116 @@ Images imported: ${importedImages}`);
     );
   };
 
+  const getSuggestedFavSlotName = () => {
+    const existingNames = new Set(datasets.map((d) => d.name));
+    const prefix = language === "JP" ? "お気に入り " : "FAVORITE ";
+    for (let i = 1; i <= 999; i++) {
+      const candidate = `${prefix}${String(i).padStart(3, "0")}`;
+      if (!existingNames.has(candidate)) return candidate;
+    }
+    return `${prefix}NEW`;
+  };
+
+  const handleCreateNewFavoriteSlot = async (autoSelectBulk = false) => {
+    const trimmed = newFavSlotName.trim();
+    if (!trimmed) return;
+    if (favoriteDatasetIds.length >= MAX_FAVORITE_SLOTS) {
+      showNotification(
+        language === "JP"
+          ? `お気に入り枠は最大${MAX_FAVORITE_SLOTS}つまでです`
+          : `Maximum ${MAX_FAVORITE_SLOTS} favorite slots reached`
+      );
+      return;
+    }
+    const newDs = await createDataset(trimmed);
+    const nextFavIds = [...favoriteDatasetIds, newDs.id];
+    setFavoriteDatasetIds(nextFavIds);
+    if (!favoriteDatasetId) {
+      setFavoriteDatasetId(newDs.id);
+    }
+    if (autoSelectBulk) {
+      setBulkFavSelectedSlots((prev) => new Set(prev).add(newDs.id));
+    }
+    setIsCreatingFavSlot(false);
+    setNewFavSlotName("");
+    await loadDatasets();
+    await refreshFavoritedMap(nextFavIds);
+    showNotification(
+      language === "JP"
+        ? `お気に入り枠を新規作成: ${trimmed}`
+        : `Created favorite slot: ${trimmed}`
+    );
+  };
+
+  const handleAddExistingFavoriteSlot = async (dsId: string, autoSelectBulk = false) => {
+    if (!dsId || favoriteDatasetIds.includes(dsId)) return;
+    if (favoriteDatasetIds.length >= MAX_FAVORITE_SLOTS) return;
+    const dsName = datasets.find((d) => d.id === dsId)?.name || "";
+    const nextFavIds = [...favoriteDatasetIds, dsId];
+    setFavoriteDatasetIds(nextFavIds);
+    if (!favoriteDatasetId) {
+      setFavoriteDatasetId(dsId);
+    }
+    if (autoSelectBulk) {
+      setBulkFavSelectedSlots((prev) => new Set(prev).add(dsId));
+    }
+    await refreshFavoritedMap(nextFavIds);
+    showNotification(
+      language === "JP"
+        ? `お気に入り枠に追加 (${nextFavIds.length}/${MAX_FAVORITE_SLOTS}): ${dsName}`
+        : `Added favorite slot (${nextFavIds.length}/${MAX_FAVORITE_SLOTS}): ${dsName}`
+    );
+  };
+
+  const handleRenameFavoriteSlot = async (fid: string) => {
+    const trimmed = editingFavSlotName.trim();
+    const current = datasets.find((d) => d.id === fid);
+    if (!trimmed || (current && current.name === trimmed)) {
+      setEditingFavSlotId(null);
+      setEditingFavSlotName("");
+      return;
+    }
+    await renameDataset(fid, trimmed);
+    setEditingFavSlotId(null);
+    setEditingFavSlotName("");
+    await loadDatasets();
+    showNotification(
+      language === "JP" ? `名称を変更しました: ${trimmed}` : `Renamed to: ${trimmed}`
+    );
+  };
+
+  const handleDeleteFavoriteSlotDataset = async (fid: string) => {
+    const targetName = datasets.find((d) => d.id === fid)?.name || "";
+    const nextFavIds = favoriteDatasetIds.filter((id) => id !== fid);
+    await deleteDataset(fid);
+    setFavoriteDatasetIds(nextFavIds);
+    if (favoriteDatasetId === fid) {
+      setFavoriteDatasetId(nextFavIds[0] || null);
+    }
+    setBulkFavSelectedSlots((prev) => {
+      if (!prev.has(fid)) return prev;
+      const next = new Set(prev);
+      next.delete(fid);
+      return next;
+    });
+    setConfirmDeleteFavSlotId(null);
+    if (activeDatasetId === fid) {
+      setActiveDatasetId(null);
+      setImages([]);
+      setIsFullscreen(false);
+      setFavPickerTarget(null);
+      setShowBulkFavPicker(null);
+      resetFavPickerEditState();
+    }
+    await loadDatasets();
+    await refreshFavoritedMap(nextFavIds);
+    showNotification(
+      language === "JP"
+        ? `お気に入りリストを削除しました: ${targetName}`
+        : `Deleted favorite folder: ${targetName}`
+    );
+  };
+
   const openImageFavPicker = (
     img: ImageRecord,
     anchorEl: HTMLElement,
@@ -5735,6 +5896,7 @@ Images imported: ${importedImages}`);
   ) => {
     const r = anchorEl.getBoundingClientRect();
     setShowBulkFavPicker(null);
+    resetFavPickerEditState();
     setFavPickerTarget((prev) =>
       prev && prev.image.id === img.id
         ? null
@@ -6163,7 +6325,8 @@ Images imported: ${importedImages}`);
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
         (e.target instanceof HTMLInputElement && e.target.type !== "range") ||
-        e.target instanceof HTMLTextAreaElement
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
       ) return;
 
       if (e.key === "Shift") {
@@ -10602,6 +10765,7 @@ Images imported: ${importedImages}`);
                               e.stopPropagation();
                               const r = e.currentTarget.getBoundingClientRect();
                               setFavPickerTarget(null);
+                              resetFavPickerEditState();
                               setBulkFavSelectedSlots(
                                 new Set(
                                   favoriteDatasetId && favoriteDatasetId !== activeDatasetId
@@ -13622,11 +13786,17 @@ Images imported: ${importedImages}`);
 
       {/* Portal: Per-Image Multi-Slot Favorite Checkbox Picker */}
       {favPickerTarget &&
-        favoriteDatasetIds.length > 0 &&
         createPortal(
           (() => {
-            const popWidth = 276;
-            const estHeight = 56 + favoriteDatasetIds.length * 34 + 30;
+            const popWidth = isEditingFavSlots ? 324 : 292;
+            const extraEditH = isEditingFavSlots
+              ? favoriteDatasetIds.length < MAX_FAVORITE_SLOTS
+                ? 88
+                : 34
+              : isCreatingFavSlot
+              ? 44
+              : 0;
+            const estHeight = 64 + Math.max(1, favoriteDatasetIds.length) * 36 + extraEditH;
             const left = Math.min(
               Math.max(12, favPickerTarget.rect.right - popWidth),
               window.innerWidth - popWidth - 12
@@ -13647,88 +13817,386 @@ Images imported: ${importedImages}`);
                 onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()}
               >
-                <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-panel-border bg-root-bg/60">
-                  <span className="text-[10px] font-bold text-text-secondary tracking-wider uppercase flex items-center gap-1.5">
-                    <Star size={11} className="text-amber-400" fill="currentColor" />
-                    {t("FAVORITE SLOTS", "お気に入り登録先（重複可）")}
+                <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-panel-border bg-root-bg/60 gap-2">
+                  <span className="text-[10px] font-bold text-text-secondary tracking-wider uppercase flex items-center gap-1.5 truncate">
+                    <Star size={11} className="text-amber-400 shrink-0" fill="currentColor" />
+                    <span className="truncate">
+                      {isEditingFavSlots
+                        ? t("EDIT FAVORITE SLOTS", "お気に入り枠の編集")
+                        : t("FAVORITE SLOTS", "お気に入り登録先（重複可）")}
+                    </span>
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setFavPickerTarget(null)}
-                    className="text-text-muted hover:text-text-primary p-0.5 cursor-pointer"
-                  >
-                    <X size={12} />
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsEditingFavSlots((prev) => {
+                          const next = !prev;
+                          setConfirmDeleteFavSlotId(null);
+                          setEditingFavSlotId(null);
+                          setEditingFavSlotName("");
+                          if (!next) {
+                            setIsCreatingFavSlot(false);
+                            setNewFavSlotName("");
+                          }
+                          return next;
+                        });
+                      }}
+                      className={cn(
+                        "px-1.5 py-0.5 text-[9px] font-bold border rounded-xs transition-colors cursor-pointer",
+                        isEditingFavSlots
+                          ? "bg-accent text-accent-text border-accent"
+                          : "border-panel-border text-text-muted hover:text-text-primary hover:border-accent/60"
+                      )}
+                      title={t("Edit favorite slots (Create / Rename / Delete)", "お気に入り5枠を編集（新規作成・名前変更・削除）")}
+                    >
+                      {isEditingFavSlots ? t("DONE", "完了") : t("EDIT", "編集")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFavPickerTarget(null);
+                        resetFavPickerEditState();
+                      }}
+                      className="text-text-muted hover:text-text-primary p-0.5 cursor-pointer"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="py-1 max-h-[240px] overflow-y-auto divide-y divide-panel-border/40">
-                  {favoriteDatasetIds.map((fid) => {
-                    const ds = datasets.find((d) => d.id === fid);
-                    if (!ds) return null;
-                    const isChecked = imgSlots.has(fid);
-                    const isMain = fid === favoriteDatasetId;
-                    const isBusy = busyFavSlots.has(`${favPickerTarget.image.id}::${fid}`);
-                    return (
-                      <div
-                        key={fid}
-                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-panel-border/35 transition-colors"
-                      >
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() =>
-                            handleSetImageFavoriteSlot(favPickerTarget.image, fid, !isChecked)
-                          }
-                          className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer disabled:opacity-50"
-                        >
-                          <span
-                            className={cn(
-                              "w-4 h-4 border flex items-center justify-center shrink-0 transition-colors",
-                              isChecked
-                                ? "bg-accent border-accent text-accent-text"
-                                : "border-panel-border bg-root-bg text-transparent"
-                            )}
-                          >
-                            <Check size={11} strokeWidth={3} />
-                          </span>
-                          <span
-                            className={cn(
-                              "truncate text-[11px]",
-                              isChecked ? "text-text-primary font-bold" : "text-text-secondary"
-                            )}
-                            title={ds.name}
-                          >
-                            {ds.name}
-                          </span>
-                          <span className="text-[9px] text-text-muted tabular-nums shrink-0">
-                            ({datasetCounts[fid] || 0})
-                          </span>
-                        </button>
+                <div className="py-1 max-h-[240px] overflow-y-auto divide-y divide-panel-border/40 scrollbar-dark">
+                  {favoriteDatasetIds.length === 0 ? (
+                    <div className="px-3 py-3 text-[10px] text-text-muted text-center">
+                      {t("No favorite slots registered.", "お気に入り枠が未登録です。")}
+                    </div>
+                  ) : (
+                    favoriteDatasetIds.map((fid) => {
+                      const ds = datasets.find((d) => d.id === fid);
+                      if (!ds) return null;
+                      const isChecked = imgSlots.has(fid);
+                      const isMain = fid === favoriteDatasetId;
+                      const isBusy = busyFavSlots.has(`${favPickerTarget.image.id}::${fid}`);
 
-                        {isMain ? (
-                          <span className="px-1 py-0 text-[8px] font-bold border border-amber-500/40 bg-amber-500/10 text-amber-400 rounded-xs shrink-0">
-                            MAIN
-                          </span>
-                        ) : (
+                      if (isEditingFavSlots) {
+                        if (confirmDeleteFavSlotId === fid) {
+                          return (
+                            <div
+                              key={fid}
+                              className="px-2.5 py-2 bg-red-500/10 flex items-center justify-between gap-2"
+                            >
+                              <span className="text-[10px] text-red-400 font-bold truncate">
+                                {t(
+                                  `Delete "${ds.name}"?`,
+                                  `「${ds.name}」(${datasetCounts[fid] || 0})を完全削除?`
+                                )}
+                              </span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteFavoriteSlotDataset(fid)}
+                                  className="px-1.5 py-0.5 text-[9px] font-bold bg-red-600 hover:bg-red-500 text-white rounded-xs cursor-pointer"
+                                >
+                                  {t("DEL", "削除")}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteFavSlotId(null)}
+                                  className="px-1.5 py-0.5 text-[9px] border border-panel-border text-text-secondary hover:text-text-primary rounded-xs cursor-pointer"
+                                >
+                                  {t("NO", "戻す")}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        if (editingFavSlotId === fid) {
+                          return (
+                            <div key={fid} className="px-2.5 py-1.5 flex items-center gap-1.5 bg-root-bg/50">
+                              <input
+                                type="text"
+                                autoFocus
+                                value={editingFavSlotName}
+                                onChange={(e) => setEditingFavSlotName(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    handleRenameFavoriteSlot(fid);
+                                  }
+                                }}
+                                className="flex-1 min-w-0 bg-root-bg border border-accent px-1.5 py-0.5 text-[11px] text-text-primary outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleRenameFavoriteSlot(fid)}
+                                className="px-1.5 py-0.5 text-[9px] font-bold bg-accent text-accent-text rounded-xs cursor-pointer shrink-0"
+                              >
+                                OK
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingFavSlotId(null);
+                                  setEditingFavSlotName("");
+                                }}
+                                className="p-0.5 text-text-muted hover:text-text-primary cursor-pointer shrink-0"
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div
+                            key={fid}
+                            className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 hover:bg-panel-border/35 transition-colors"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                              <button
+                                type="button"
+                                onClick={() => handleSetMainFavoriteDataset(fid)}
+                                className={cn(
+                                  "p-0.5 shrink-0 cursor-pointer transition-colors",
+                                  isMain ? "text-amber-400" : "text-text-muted hover:text-amber-400"
+                                )}
+                                title={
+                                  isMain
+                                    ? t("Main Favorite", "メインお気に入り")
+                                    : t("Set as Main Favorite", "メインお気に入りに設定")
+                                }
+                              >
+                                <Star size={12} fill={isMain ? "currentColor" : "none"} />
+                              </button>
+                              <span className="truncate text-[11px] text-text-primary" title={ds.name}>
+                                {ds.name}
+                              </span>
+                              <span className="text-[9px] text-text-muted tabular-nums shrink-0">
+                                ({datasetCounts[fid] || 0})
+                              </span>
+                              {isMain && (
+                                <span className="px-1 py-0 text-[8px] font-bold border border-amber-500/40 bg-amber-500/10 text-amber-400 rounded-xs shrink-0">
+                                  MAIN
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setConfirmDeleteFavSlotId(null);
+                                  setEditingFavSlotId(fid);
+                                  setEditingFavSlotName(ds.name);
+                                }}
+                                className="p-1 text-text-muted hover:text-text-primary hover:bg-panel-border/50 rounded-xs cursor-pointer transition-colors"
+                                title={t("Rename folder", "名前を変更")}
+                              >
+                                <Edit2 size={11} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleFavoriteDatasetSlot(fid)}
+                                className="px-1.5 py-0.5 text-[9px] border border-panel-border text-text-muted hover:text-amber-400 hover:border-amber-400/60 rounded-xs cursor-pointer transition-colors"
+                                title={t(
+                                  "Remove from 5 slots (keeps folder & images)",
+                                  "5枠から外す（リストと画像は残ります）"
+                                )}
+                              >
+                                {t("OUT", "外す")}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingFavSlotId(null);
+                                  setConfirmDeleteFavSlotId(fid);
+                                }}
+                                className="p-1 text-text-muted hover:text-red-400 hover:bg-red-500/10 rounded-xs cursor-pointer transition-colors"
+                                title={t("Delete folder permanently", "このリスト自体を完全削除")}
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div
+                          key={fid}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-panel-border/35 transition-colors"
+                        >
                           <button
                             type="button"
-                            onClick={() => handleSetMainFavoriteDataset(fid)}
-                            className="px-1 py-0 text-[8px] border border-panel-border text-text-muted hover:text-text-primary hover:border-accent/60 rounded-xs shrink-0 cursor-pointer"
-                            title={t("Set as Main Favorite", "メインお気に入りに設定")}
+                            disabled={isBusy}
+                            onClick={() =>
+                              handleSetImageFavoriteSlot(favPickerTarget.image, fid, !isChecked)
+                            }
+                            className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer disabled:opacity-50"
                           >
-                            SET MAIN
+                            <span
+                              className={cn(
+                                "w-4 h-4 border flex items-center justify-center shrink-0 transition-colors",
+                                isChecked
+                                  ? "bg-accent border-accent text-accent-text"
+                                  : "border-panel-border bg-root-bg text-transparent"
+                              )}
+                            >
+                              <Check size={11} strokeWidth={3} />
+                            </span>
+                            <span
+                              className={cn(
+                                "truncate text-[11px]",
+                                isChecked ? "text-text-primary font-bold" : "text-text-secondary"
+                              )}
+                              title={ds.name}
+                            >
+                              {ds.name}
+                            </span>
+                            <span className="text-[9px] text-text-muted tabular-nums shrink-0">
+                              ({datasetCounts[fid] || 0})
+                            </span>
                           </button>
-                        )}
-                      </div>
-                    );
-                  })}
+
+                          {isMain ? (
+                            <span className="px-1 py-0 text-[8px] font-bold border border-amber-500/40 bg-amber-500/10 text-amber-400 rounded-xs shrink-0">
+                              MAIN
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleSetMainFavoriteDataset(fid)}
+                              className="px-1 py-0 text-[8px] border border-panel-border text-text-muted hover:text-text-primary hover:border-accent/60 rounded-xs shrink-0 cursor-pointer"
+                              title={t("Set as Main Favorite", "メインお気に入りに設定")}
+                            >
+                              SET MAIN
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
 
-                <div className="px-2.5 py-1 border-t border-panel-border/70 bg-root-bg/40 text-[9px] text-text-muted flex items-center justify-between">
-                  <span>{t("Check multiple to duplicate", "複数チェックで重複登録")}</span>
-                  <span className="tabular-nums">
-                    {imgSlots.size}/{favoriteDatasetIds.length}
+                {/* Inline Create New / Add Existing Slot Controls */}
+                {(isEditingFavSlots || isCreatingFavSlot) && (
+                  <div className="px-2.5 py-2 border-t border-panel-border bg-root-bg/50 space-y-1.5">
+                    {favoriteDatasetIds.length < MAX_FAVORITE_SLOTS ? (
+                      <>
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="text"
+                            autoFocus={isCreatingFavSlot}
+                            value={newFavSlotName}
+                            onChange={(e) => setNewFavSlotName(e.target.value)}
+                            onFocus={(e) => e.currentTarget.select()}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                handleCreateNewFavoriteSlot(false);
+                              }
+                            }}
+                            placeholder={t("New favorite name...", "新規お気に入り名...")}
+                            className="flex-1 min-w-0 bg-root-bg border border-panel-border focus:border-accent px-2 py-1 text-[11px] text-text-primary outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={!newFavSlotName.trim()}
+                            onClick={() => handleCreateNewFavoriteSlot(false)}
+                            className={cn(
+                              "px-2 py-1 text-[9px] font-bold border rounded-xs shrink-0 flex items-center gap-0.5 transition-colors",
+                              newFavSlotName.trim()
+                                ? "bg-accent text-accent-text border-accent hover:opacity-90 cursor-pointer"
+                                : "border-panel-border text-text-muted opacity-40 cursor-not-allowed"
+                            )}
+                          >
+                            <Plus size={10} />
+                            <span>{t("ADD", "作成")}</span>
+                          </button>
+                          {!isEditingFavSlots && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsCreatingFavSlot(false);
+                                setNewFavSlotName("");
+                              }}
+                              className="p-1 text-text-muted hover:text-text-primary cursor-pointer shrink-0"
+                            >
+                              <X size={11} />
+                            </button>
+                          )}
+                        </div>
+
+                        {isEditingFavSlots && addableFavoriteGroups.length > 0 && (
+                          <select
+                            value=""
+                            onChange={(e) => {
+                              if (e.target.value) {
+                                handleAddExistingFavoriteSlot(e.target.value, false);
+                              }
+                            }}
+                            className="w-full bg-root-bg border border-panel-border text-text-secondary px-2 py-1 text-[10px] font-mono outline-none focus:border-accent cursor-pointer"
+                          >
+                            <option value="" className="bg-white text-black">
+                              {t("+ ADD EXISTING SET TO SLOT...", "+ 既存リストを枠に追加...")}
+                            </option>
+                            {addableFavoriteGroups.map((group) => (
+                              <optgroup
+                                key={group.key}
+                                label={group.label}
+                                className="bg-white text-neutral-600 font-bold"
+                              >
+                                {group.items.map((ds) => (
+                                  <option key={ds.id} value={ds.id} className="bg-white text-black font-normal">
+                                    {ds.name} ({datasetCounts[ds.id] || 0})
+                                  </option>
+                                ))}
+                              </optgroup>
+                            ))}
+                          </select>
+                        )}
+                      </>
+                    ) : (
+                      <div className="text-[9px] text-text-muted text-center py-0.5">
+                        {t(
+                          "Max 5 slots registered (unslot or delete to add).",
+                          "最大5枠まで登録済み（枠を外すか削除すると追加可）"
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="px-2.5 py-1 border-t border-panel-border/70 bg-root-bg/40 text-[9px] text-text-muted flex items-center justify-between gap-2">
+                  <span className="truncate">
+                    {isEditingFavSlots
+                      ? t("Edit favorite slots (Max 5)", "お気に入り5枠を編集")
+                      : t("Check multiple to duplicate", "複数チェックで重複登録")}
                   </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {!isEditingFavSlots &&
+                      !isCreatingFavSlot &&
+                      favoriteDatasetIds.length < MAX_FAVORITE_SLOTS && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNewFavSlotName(getSuggestedFavSlotName());
+                            setIsCreatingFavSlot(true);
+                          }}
+                          className="px-1.5 py-0.5 text-[9px] font-bold border border-panel-border hover:border-accent text-text-secondary hover:text-accent rounded-xs cursor-pointer transition-colors flex items-center gap-0.5"
+                          title={t("Create new favorite slot", "新しいお気に入り枠を作成")}
+                        >
+                          <Plus size={9} />
+                          <span>{t("NEW", "新規")}</span>
+                        </button>
+                      )}
+                    <span className="tabular-nums">
+                      {isEditingFavSlots
+                        ? `${favoriteDatasetIds.length}/${MAX_FAVORITE_SLOTS}`
+                        : `${imgSlots.size}/${favoriteDatasetIds.length}`}
+                    </span>
+                  </div>
                 </div>
               </div>
             );
@@ -13738,11 +14206,17 @@ Images imported: ${importedImages}`);
 
       {/* Portal: Bulk Selection Multi-Slot Copy Picker */}
       {showBulkFavPicker &&
-        favoriteDatasetIds.length > 0 &&
         createPortal(
           (() => {
-            const popWidth = 280;
-            const estHeight = 60 + favoriteDatasetIds.length * 34 + 44;
+            const popWidth = isEditingFavSlots ? 324 : 292;
+            const extraEditH = isEditingFavSlots
+              ? favoriteDatasetIds.length < MAX_FAVORITE_SLOTS
+                ? 88
+                : 34
+              : isCreatingFavSlot
+              ? 44
+              : 0;
+            const estHeight = 70 + Math.max(1, favoriteDatasetIds.length) * 36 + 44 + extraEditH;
             const left = Math.min(
               Math.max(12, showBulkFavPicker.rect.left),
               window.innerWidth - popWidth - 12
@@ -13761,92 +14235,402 @@ Images imported: ${importedImages}`);
                 onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()}
               >
-                <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-panel-border bg-root-bg/60">
-                  <span className="text-[10px] font-bold text-text-secondary tracking-wider uppercase">
-                    {t(
-                      `COPY ${selectedImageIds.size} ITEMS TO SLOTS`,
-                      `選択${selectedImageIds.size}枚をお気に入り枠へ登録`
-                    )}
+                <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-panel-border bg-root-bg/60 gap-2">
+                  <span className="text-[10px] font-bold text-text-secondary tracking-wider uppercase truncate">
+                    {isEditingFavSlots
+                      ? t("EDIT FAVORITE SLOTS", "お気に入り枠の編集")
+                      : t(
+                          `COPY ${selectedImageIds.size} ITEMS TO SLOTS`,
+                          `選択${selectedImageIds.size}枚をお気に入り枠へ登録`
+                        )}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowBulkFavPicker(null)}
-                    className="text-text-muted hover:text-text-primary p-0.5 cursor-pointer"
-                  >
-                    <X size={12} />
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsEditingFavSlots((prev) => {
+                          const next = !prev;
+                          setConfirmDeleteFavSlotId(null);
+                          setEditingFavSlotId(null);
+                          setEditingFavSlotName("");
+                          if (!next) {
+                            setIsCreatingFavSlot(false);
+                            setNewFavSlotName("");
+                          }
+                          return next;
+                        });
+                      }}
+                      className={cn(
+                        "px-1.5 py-0.5 text-[9px] font-bold border rounded-xs transition-colors cursor-pointer",
+                        isEditingFavSlots
+                          ? "bg-accent text-accent-text border-accent"
+                          : "border-panel-border text-text-muted hover:text-text-primary hover:border-accent/60"
+                      )}
+                      title={t("Edit favorite slots (Create / Rename / Delete)", "お気に入り5枠を編集（新規作成・名前変更・削除）")}
+                    >
+                      {isEditingFavSlots ? t("DONE", "完了") : t("EDIT", "編集")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowBulkFavPicker(null);
+                        resetFavPickerEditState();
+                      }}
+                      className="text-text-muted hover:text-text-primary p-0.5 cursor-pointer"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="py-1 max-h-[240px] overflow-y-auto divide-y divide-panel-border/40">
-                  {favoriteDatasetIds.map((fid) => {
-                    const ds = datasets.find((d) => d.id === fid);
-                    if (!ds) return null;
-                    const checked = bulkFavSelectedSlots.has(fid);
-                    const isMain = fid === favoriteDatasetId;
-                    return (
-                      <div
-                        key={fid}
-                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-panel-border/35 transition-colors"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setBulkFavSelectedSlots((prev) => {
-                              const next = new Set(prev);
-                              if (next.has(fid)) next.delete(fid);
-                              else next.add(fid);
-                              return next;
-                            });
-                          }}
-                          className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                <div className="py-1 max-h-[240px] overflow-y-auto divide-y divide-panel-border/40 scrollbar-dark">
+                  {favoriteDatasetIds.length === 0 ? (
+                    <div className="px-3 py-3 text-[10px] text-text-muted text-center">
+                      {t("No favorite slots registered.", "お気に入り枠が未登録です。")}
+                    </div>
+                  ) : (
+                    favoriteDatasetIds.map((fid) => {
+                      const ds = datasets.find((d) => d.id === fid);
+                      if (!ds) return null;
+                      const checked = bulkFavSelectedSlots.has(fid);
+                      const isMain = fid === favoriteDatasetId;
+
+                      if (isEditingFavSlots) {
+                        if (confirmDeleteFavSlotId === fid) {
+                          return (
+                            <div
+                              key={fid}
+                              className="px-2.5 py-2 bg-red-500/10 flex items-center justify-between gap-2"
+                            >
+                              <span className="text-[10px] text-red-400 font-bold truncate">
+                                {t(
+                                  `Delete "${ds.name}"?`,
+                                  `「${ds.name}」(${datasetCounts[fid] || 0})を完全削除?`
+                                )}
+                              </span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteFavoriteSlotDataset(fid)}
+                                  className="px-1.5 py-0.5 text-[9px] font-bold bg-red-600 hover:bg-red-500 text-white rounded-xs cursor-pointer"
+                                >
+                                  {t("DEL", "削除")}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteFavSlotId(null)}
+                                  className="px-1.5 py-0.5 text-[9px] border border-panel-border text-text-secondary hover:text-text-primary rounded-xs cursor-pointer"
+                                >
+                                  {t("NO", "戻す")}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        if (editingFavSlotId === fid) {
+                          return (
+                            <div key={fid} className="px-2.5 py-1.5 flex items-center gap-1.5 bg-root-bg/50">
+                              <input
+                                type="text"
+                                autoFocus
+                                value={editingFavSlotName}
+                                onChange={(e) => setEditingFavSlotName(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    handleRenameFavoriteSlot(fid);
+                                  }
+                                }}
+                                className="flex-1 min-w-0 bg-root-bg border border-accent px-1.5 py-0.5 text-[11px] text-text-primary outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleRenameFavoriteSlot(fid)}
+                                className="px-1.5 py-0.5 text-[9px] font-bold bg-accent text-accent-text rounded-xs cursor-pointer shrink-0"
+                              >
+                                OK
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingFavSlotId(null);
+                                  setEditingFavSlotName("");
+                                }}
+                                className="p-0.5 text-text-muted hover:text-text-primary cursor-pointer shrink-0"
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div
+                            key={fid}
+                            className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 hover:bg-panel-border/35 transition-colors"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                              <button
+                                type="button"
+                                onClick={() => handleSetMainFavoriteDataset(fid)}
+                                className={cn(
+                                  "p-0.5 shrink-0 cursor-pointer transition-colors",
+                                  isMain ? "text-amber-400" : "text-text-muted hover:text-amber-400"
+                                )}
+                                title={
+                                  isMain
+                                    ? t("Main Favorite", "メインお気に入り")
+                                    : t("Set as Main Favorite", "メインお気に入りに設定")
+                                }
+                              >
+                                <Star size={12} fill={isMain ? "currentColor" : "none"} />
+                              </button>
+                              <span className="truncate text-[11px] text-text-primary" title={ds.name}>
+                                {ds.name}
+                              </span>
+                              <span className="text-[9px] text-text-muted tabular-nums shrink-0">
+                                ({datasetCounts[fid] || 0})
+                              </span>
+                              {isMain && (
+                                <span className="px-1 py-0 text-[8px] font-bold border border-amber-500/40 bg-amber-500/10 text-amber-400 rounded-xs shrink-0">
+                                  MAIN
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setConfirmDeleteFavSlotId(null);
+                                  setEditingFavSlotId(fid);
+                                  setEditingFavSlotName(ds.name);
+                                }}
+                                className="p-1 text-text-muted hover:text-text-primary hover:bg-panel-border/50 rounded-xs cursor-pointer transition-colors"
+                                title={t("Rename folder", "名前を変更")}
+                              >
+                                <Edit2 size={11} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  handleToggleFavoriteDatasetSlot(fid);
+                                  setBulkFavSelectedSlots((prev) => {
+                                    if (!prev.has(fid)) return prev;
+                                    const next = new Set(prev);
+                                    next.delete(fid);
+                                    return next;
+                                  });
+                                }}
+                                className="px-1.5 py-0.5 text-[9px] border border-panel-border text-text-muted hover:text-amber-400 hover:border-amber-400/60 rounded-xs cursor-pointer transition-colors"
+                                title={t(
+                                  "Remove from 5 slots (keeps folder & images)",
+                                  "5枠から外す（リストと画像は残ります）"
+                                )}
+                              >
+                                {t("OUT", "外す")}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingFavSlotId(null);
+                                  setConfirmDeleteFavSlotId(fid);
+                                }}
+                                className="p-1 text-text-muted hover:text-red-400 hover:bg-red-500/10 rounded-xs cursor-pointer transition-colors"
+                                title={t("Delete folder permanently", "このリスト自体を完全削除")}
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div
+                          key={fid}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-panel-border/35 transition-colors"
                         >
-                          <span
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBulkFavSelectedSlots((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(fid)) next.delete(fid);
+                                else next.add(fid);
+                                return next;
+                              });
+                            }}
+                            className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                          >
+                            <span
+                              className={cn(
+                                "w-4 h-4 border flex items-center justify-center shrink-0 transition-colors",
+                                checked
+                                  ? "bg-accent border-accent text-accent-text"
+                                  : "border-panel-border bg-root-bg text-transparent"
+                              )}
+                            >
+                              <Check size={11} strokeWidth={3} />
+                            </span>
+                            <span className="truncate text-[11px] text-text-primary">
+                              {ds.name}
+                            </span>
+                            <span className="text-[9px] text-text-muted tabular-nums shrink-0">
+                              ({datasetCounts[fid] || 0})
+                            </span>
+                          </button>
+                          {isMain && (
+                            <span className="px-1 py-0 text-[8px] font-bold border border-amber-500/40 bg-amber-500/10 text-amber-400 rounded-xs shrink-0">
+                              MAIN
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Inline Create New / Add Existing Slot Controls */}
+                {(isEditingFavSlots || isCreatingFavSlot) && (
+                  <div className="px-2.5 py-2 border-t border-panel-border bg-root-bg/50 space-y-1.5">
+                    {favoriteDatasetIds.length < MAX_FAVORITE_SLOTS ? (
+                      <>
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="text"
+                            autoFocus={isCreatingFavSlot}
+                            value={newFavSlotName}
+                            onChange={(e) => setNewFavSlotName(e.target.value)}
+                            onFocus={(e) => e.currentTarget.select()}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                handleCreateNewFavoriteSlot(true);
+                              }
+                            }}
+                            placeholder={t("New favorite name...", "新規お気に入り名...")}
+                            className="flex-1 min-w-0 bg-root-bg border border-panel-border focus:border-accent px-2 py-1 text-[11px] text-text-primary outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={!newFavSlotName.trim()}
+                            onClick={() => handleCreateNewFavoriteSlot(true)}
                             className={cn(
-                              "w-4 h-4 border flex items-center justify-center shrink-0 transition-colors",
-                              checked
-                                ? "bg-accent border-accent text-accent-text"
-                                : "border-panel-border bg-root-bg text-transparent"
+                              "px-2 py-1 text-[9px] font-bold border rounded-xs shrink-0 flex items-center gap-0.5 transition-colors",
+                              newFavSlotName.trim()
+                                ? "bg-accent text-accent-text border-accent hover:opacity-90 cursor-pointer"
+                                : "border-panel-border text-text-muted opacity-40 cursor-not-allowed"
                             )}
                           >
-                            <Check size={11} strokeWidth={3} />
-                          </span>
-                          <span className="truncate text-[11px] text-text-primary">
-                            {ds.name}
-                          </span>
-                        </button>
-                        {isMain && (
-                          <span className="px-1 py-0 text-[8px] font-bold border border-amber-500/40 bg-amber-500/10 text-amber-400 rounded-xs shrink-0">
-                            MAIN
-                          </span>
+                            <Plus size={10} />
+                            <span>{t("ADD", "作成")}</span>
+                          </button>
+                          {!isEditingFavSlots && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsCreatingFavSlot(false);
+                                setNewFavSlotName("");
+                              }}
+                              className="p-1 text-text-muted hover:text-text-primary cursor-pointer shrink-0"
+                            >
+                              <X size={11} />
+                            </button>
+                          )}
+                        </div>
+
+                        {isEditingFavSlots && addableFavoriteGroups.length > 0 && (
+                          <select
+                            value=""
+                            onChange={(e) => {
+                              if (e.target.value) {
+                                handleAddExistingFavoriteSlot(e.target.value, true);
+                              }
+                            }}
+                            className="w-full bg-root-bg border border-panel-border text-text-secondary px-2 py-1 text-[10px] font-mono outline-none focus:border-accent cursor-pointer"
+                          >
+                            <option value="" className="bg-white text-black">
+                              {t("+ ADD EXISTING SET TO SLOT...", "+ 既存リストを枠に追加...")}
+                            </option>
+                            {addableFavoriteGroups.map((group) => (
+                              <optgroup
+                                key={group.key}
+                                label={group.label}
+                                className="bg-white text-neutral-600 font-bold"
+                              >
+                                {group.items.map((ds) => (
+                                  <option key={ds.id} value={ds.id} className="bg-white text-black font-normal">
+                                    {ds.name} ({datasetCounts[ds.id] || 0})
+                                  </option>
+                                ))}
+                              </optgroup>
+                            ))}
+                          </select>
+                        )}
+                      </>
+                    ) : (
+                      <div className="text-[9px] text-text-muted text-center py-0.5">
+                        {t(
+                          "Max 5 slots registered (unslot or delete to add).",
+                          "最大5枠まで登録済み（枠を外すか削除すると追加可）"
                         )}
                       </div>
-                    );
-                  })}
-                </div>
-
-                <div className="px-2.5 py-2 border-t border-panel-border bg-root-bg/50 flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowBulkFavPicker(null)}
-                    className="px-2 py-1 text-[10px] text-text-muted hover:text-text-primary cursor-pointer"
-                  >
-                    {t("CANCEL", "キャンセル")}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={bulkFavSelectedSlots.size === 0}
-                    onClick={() =>
-                      handleCopySelectedToFavoriteSlots(Array.from(bulkFavSelectedSlots))
-                    }
-                    className={cn(
-                      "px-2.5 py-1 text-[10px] font-bold border transition-colors cursor-pointer",
-                      bulkFavSelectedSlots.size > 0
-                        ? "bg-accent text-accent-text border-accent hover:opacity-90"
-                        : "border-panel-border text-text-muted opacity-40 cursor-not-allowed"
                     )}
-                  >
-                    {t("COPY SELECTED", "チェック先へ登録")} ({bulkFavSelectedSlots.size})
-                  </button>
+                  </div>
+                )}
+
+                <div className="px-2.5 py-2 border-t border-panel-border bg-root-bg/50 flex items-center justify-between gap-2">
+                  {!isEditingFavSlots &&
+                  !isCreatingFavSlot &&
+                  favoriteDatasetIds.length < MAX_FAVORITE_SLOTS ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewFavSlotName(getSuggestedFavSlotName());
+                        setIsCreatingFavSlot(true);
+                      }}
+                      className="px-1.5 py-0.5 text-[9px] font-bold border border-panel-border hover:border-accent text-text-secondary hover:text-accent rounded-xs cursor-pointer transition-colors flex items-center gap-0.5 shrink-0"
+                      title={t("Create new favorite slot", "新しいお気に入り枠を作成")}
+                    >
+                      <Plus size={9} />
+                      <span>{t("NEW", "新規")}</span>
+                    </button>
+                  ) : (
+                    <span className="text-[9px] text-text-muted tabular-nums">
+                      {favoriteDatasetIds.length}/{MAX_FAVORITE_SLOTS}
+                    </span>
+                  )}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowBulkFavPicker(null);
+                        resetFavPickerEditState();
+                      }}
+                      className="px-2 py-1 text-[10px] text-text-muted hover:text-text-primary cursor-pointer"
+                    >
+                      {t("CANCEL", "キャンセル")}
+                    </button>
+                    {!isEditingFavSlots && (
+                      <button
+                        type="button"
+                        disabled={bulkFavSelectedSlots.size === 0}
+                        onClick={() =>
+                          handleCopySelectedToFavoriteSlots(Array.from(bulkFavSelectedSlots))
+                        }
+                        className={cn(
+                          "px-2.5 py-1 text-[10px] font-bold border transition-colors cursor-pointer",
+                          bulkFavSelectedSlots.size > 0
+                            ? "bg-accent text-accent-text border-accent hover:opacity-90"
+                            : "border-panel-border text-text-muted opacity-40 cursor-not-allowed"
+                        )}
+                      >
+                        {t("COPY SELECTED", "チェック先へ登録")} ({bulkFavSelectedSlots.size})
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
