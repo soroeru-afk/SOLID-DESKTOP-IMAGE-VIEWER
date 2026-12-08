@@ -519,6 +519,8 @@ export default function App() {
   const themeMenuRef = useRef<HTMLDivElement>(null);
   const [isCustomMenuOpen, setIsCustomMenuOpen] = useState(false);
   const customMenuRef = useRef<HTMLDivElement>(null);
+  const [isUiMenuOpen, setIsUiMenuOpen] = useState(false);
+  const uiMenuRef = useRef<HTMLDivElement>(null);
   const [isCustomOrderingPending, setIsCustomOrderingPending] = useState(false);
 
   useEffect(() => {
@@ -529,14 +531,17 @@ export default function App() {
       if (customMenuRef.current && !customMenuRef.current.contains(e.target as Node)) {
         setIsCustomMenuOpen(false);
       }
+      if (uiMenuRef.current && !uiMenuRef.current.contains(e.target as Node)) {
+        setIsUiMenuOpen(false);
+      }
     };
-    if (isThemeMenuOpen || isCustomMenuOpen) {
+    if (isThemeMenuOpen || isCustomMenuOpen || isUiMenuOpen) {
       document.addEventListener("mousedown", handleOutsideClick);
     }
     return () => {
       document.removeEventListener("mousedown", handleOutsideClick);
     };
-  }, [isThemeMenuOpen, isCustomMenuOpen]);
+  }, [isThemeMenuOpen, isCustomMenuOpen, isUiMenuOpen]);
 
   const cycleTheme = () => {
     const themes: Array<
@@ -1945,6 +1950,9 @@ export default function App() {
   }, [sidebarPosition]);
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [isHeaderVisible, setIsHeaderVisible] = useState(true);
+  const [isDataBankBarVisible, setIsDataBankBarVisible] = useState(true);
+  const [isSearchBarVisible, setIsSearchBarVisible] = useState(true);
+  const [isFloatingUiExpanded, setIsFloatingUiExpanded] = useState(true);
   const [language, setLanguage] = useState<"EN" | "JP">("EN");
 
   const isHeaderVisibleRef = useRef(isHeaderVisible);
@@ -1953,22 +1961,45 @@ export default function App() {
   const sidebarVisibleRef = useRef(sidebarVisible);
   sidebarVisibleRef.current = sidebarVisible;
 
+  const isDataBankBarVisibleRef = useRef(isDataBankBarVisible);
+  isDataBankBarVisibleRef.current = isDataBankBarVisible;
+
+  const isSearchBarVisibleRef = useRef(isSearchBarVisible);
+  isSearchBarVisibleRef.current = isSearchBarVisible;
+
   const t = React.useCallback((en: string, jp: string) => (language === "JP" ? jp : en), [language]);
 
-  const toggleCleanView = React.useCallback(() => {
-    const isHidden = !isHeaderVisibleRef.current || !sidebarVisibleRef.current;
-    if (isHidden) {
-      setIsHeaderVisible(true);
-      setSidebarVisible(true);
-      showNotification(t("STANDARD VIEW: HEADER & SIDEBAR RESTORED", "標準表示: ヘッダー・サイドバーを復元"));
-    } else {
-      setIsHeaderVisible(false);
-      setSidebarVisible(false);
-      showNotification(t("CLEAN VIEW: HEADER & SIDEBAR HIDDEN", "クリーン表示: ヘッダー・サイドバーを一括非表示"));
-    }
+  const restoreAllUi = React.useCallback(() => {
+    setIsHeaderVisible(true);
+    setSidebarVisible(true);
+    setIsDataBankBarVisible(true);
+    setIsSearchBarVisible(true);
+    showNotification(t("STANDARD VIEW: ALL UI RESTORED", "標準表示: すべてのUIを復元"));
   }, [t]);
 
+  const hideAllUi = React.useCallback(() => {
+    setIsHeaderVisible(false);
+    setSidebarVisible(false);
+    setIsDataBankBarVisible(false);
+    setIsSearchBarVisible(false);
+    showNotification(t("CLEAN VIEW: ALL UI HIDDEN", "クリーン表示: 全UIを一括非表示"));
+  }, [t]);
+
+  const toggleCleanView = React.useCallback(() => {
+    const isAnyHidden =
+      !isHeaderVisibleRef.current ||
+      !sidebarVisibleRef.current ||
+      !isDataBankBarVisibleRef.current ||
+      !isSearchBarVisibleRef.current;
+    if (isAnyHidden) {
+      restoreAllUi();
+    } else {
+      hideAllUi();
+    }
+  }, [restoreAllUi, hideAllUi]);
+
   const toggleCleanViewRef = useRef(toggleCleanView);
+  toggleCleanViewRef.current = toggleCleanView;
   const [dragTarget, setDragTarget] = useState<"add" | "new" | null>(null);
   const [isMainDragging, setIsMainDragging] = useState(false);
   const [mainDragTarget, setMainDragTarget] = useState<"add" | "new" | null>(null);
@@ -7826,7 +7857,12 @@ Images imported: ${importedImages}`);
   };
 
   return (
-    <div className="h-screen w-screen flex flex-col p-4 gap-4 box-border overflow-hidden select-none">
+    <div
+      className={cn(
+        "h-screen w-screen flex flex-col box-border overflow-hidden select-none",
+        isHeaderVisible ? "p-4" : "p-2"
+      )}
+    >
       
 
       {/* Notification Toast */}
@@ -7845,26 +7881,172 @@ Images imported: ${importedImages}`);
         )}
       </AnimatePresence>
 
-      {/* Floating Restore Button when Header is hidden (クリーン表示時のUI復元ボタン) */}
+      {/* Extended Floating SHOW UI Control Bar when Header is hidden */}
       {!isHeaderVisible && (
-        <motion.button
-          initial={{ opacity: 0, scale: 0.8, y: -10 }}
+        <motion.div
+          initial={{ opacity: 0, scale: 0.94, y: -8 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.8, y: -10 }}
-          type="button"
-          onClick={toggleCleanView}
-          className="fixed top-2.5 right-4 z-[100] px-2.5 py-1 h-7 bg-black/85 hover:bg-accent text-text-muted hover:text-black border border-panel-border/80 hover:border-accent rounded shadow-2xl backdrop-blur-md flex items-center gap-1.5 font-mono text-[10px] tracking-wider transition-all cursor-pointer opacity-80 hover:opacity-100 group"
-          title={t("Restore Header & Sidebar [U / テンキー * / NumLock]", "クリーン表示を解除・ヘッダーとサイドバーを復元 [U / テンキー * / NumLock]")}
+          exit={{ opacity: 0, scale: 0.94, y: -8 }}
+          className={cn(
+            "fixed top-2.5 right-4 z-[100] h-7 px-1.5 border border-panel-border/90 bg-panel-bg/95 rounded-xs shadow-2xl backdrop-blur-md flex items-center gap-1.5 font-mono text-[10px] tracking-wider select-none",
+            theme === "TRUE_BLACK" && "!bg-neutral-950/95 !border-neutral-700"
+          )}
         >
-          <Eye size={13} className="shrink-0 text-accent group-hover:text-black" />
-          <span className="font-bold uppercase tracking-widest">{t("SHOW UI", "UI復元")}</span>
-        </motion.button>
+          {/* 1. ワンクリック全復元 (SHOW UI) */}
+          <button
+            type="button"
+            onClick={restoreAllUi}
+            className="h-5 px-2 rounded-[2px] bg-accent/15 hover:bg-accent text-accent hover:text-accent-text border border-accent/40 flex items-center gap-1.5 font-bold uppercase tracking-widest transition-colors cursor-pointer shrink-0"
+            title={t("Restore all UI panels [U / Numpad *]", "すべてのUIを一括復元 [U / テンキー *]")}
+          >
+            <Eye size={12} className="shrink-0" />
+            <span>{t("SHOW UI", "UI復元")}</span>
+          </button>
+
+          {isFloatingUiExpanded && (
+            <>
+              <div className="w-px h-3.5 bg-panel-border shrink-0" />
+
+              {/* 2. 段階別 UI 表示トグル群 (HEADER / BANK / SEARCH / SIDE) */}
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsHeaderVisible(true)}
+                  className="h-5 px-1.5 rounded-[2px] border border-panel-border bg-root-bg/60 text-text-muted hover:text-text-primary hover:border-accent/60 text-[9px] font-bold uppercase transition-colors cursor-pointer"
+                  title={t("Show Top Header (keep current Bank/Search state)", "最上段ヘッダーのみ表示（下のバー状態は維持）")}
+                >
+                  HEADER
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsDataBankBarVisible((prev) => !prev)}
+                  className={cn(
+                    "h-5 px-1.5 rounded-[2px] border text-[9px] font-bold uppercase transition-colors cursor-pointer",
+                    isDataBankBarVisible
+                      ? "border-accent bg-accent/20 text-accent"
+                      : "border-panel-border bg-root-bg/60 text-text-muted hover:text-text-primary hover:border-accent/60"
+                  )}
+                  title={t("Toggle Data Bank & Breadcrumb bar", "04 DATA BANKS・パンくずバーの表示/非表示")}
+                >
+                  BANK
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsSearchBarVisible((prev) => !prev)}
+                  className={cn(
+                    "h-5 px-1.5 rounded-[2px] border text-[9px] font-bold uppercase transition-colors cursor-pointer",
+                    isSearchBarVisible
+                      ? "border-accent bg-accent/20 text-accent"
+                      : "border-panel-border bg-root-bg/60 text-text-muted hover:text-text-primary hover:border-accent/60"
+                  )}
+                  title={t("Toggle Search & Size Filter bar", "検索・サイズ抽出バーの表示/非表示")}
+                >
+                  SEARCH
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSidebarVisible((prev) => !prev)}
+                  className={cn(
+                    "h-5 px-1.5 rounded-[2px] border text-[9px] font-bold uppercase transition-colors cursor-pointer",
+                    sidebarVisible
+                      ? "border-accent bg-accent/20 text-accent"
+                      : "border-panel-border bg-root-bg/60 text-text-muted hover:text-text-primary hover:border-accent/60"
+                  )}
+                  title={t("Toggle Sidebar", "サイドバーの表示/非表示")}
+                >
+                  SIDE
+                </button>
+              </div>
+
+              <div className="w-px h-3.5 bg-panel-border shrink-0" />
+
+              {/* 3. クイック画像サイズ調整スライダー (SIZE) */}
+              <div className="flex items-center gap-1.5 px-1 shrink-0" title={t("Adjust thumbnail size", "一覧の画像サイズを調整")}>
+                <span className="text-[9px] uppercase text-text-muted font-bold">SIZE</span>
+                <div className="w-20 flex items-center">
+                  <input
+                    type="range"
+                    min="60"
+                    max="750"
+                    value={itemScale}
+                    onPointerDown={() => {
+                      isSliderInteractingRef.current = true;
+                      scaleAnchorRef.current = captureScrollAnchor();
+                    }}
+                    onChange={(e) => setItemScale(Number(e.target.value))}
+                    onPointerUp={(e) => {
+                      isSliderInteractingRef.current = false;
+                      requestAnimationFrame(() => {
+                        adjustAnchorScroll();
+                        setTimeout(() => {
+                          adjustAnchorScroll();
+                          scaleAnchorRef.current = null;
+                        }, 80);
+                      });
+                      (e.currentTarget as HTMLElement).blur();
+                    }}
+                    onMouseUp={(e) => {
+                      isSliderInteractingRef.current = false;
+                      requestAnimationFrame(() => {
+                        adjustAnchorScroll();
+                        setTimeout(() => {
+                          adjustAnchorScroll();
+                          scaleAnchorRef.current = null;
+                        }, 80);
+                      });
+                      (e.currentTarget as HTMLElement).blur();
+                    }}
+                    onTouchEnd={() => {
+                      isSliderInteractingRef.current = false;
+                      requestAnimationFrame(() => {
+                        adjustAnchorScroll();
+                        setTimeout(() => {
+                          adjustAnchorScroll();
+                          scaleAnchorRef.current = null;
+                        }, 80);
+                      });
+                    }}
+                    onPointerCancel={() => {
+                      isSliderInteractingRef.current = false;
+                      setTimeout(() => {
+                        scaleAnchorRef.current = null;
+                      }, 80);
+                    }}
+                    onBlur={() => {
+                      isSliderInteractingRef.current = false;
+                      setTimeout(() => {
+                        scaleAnchorRef.current = null;
+                      }, 80);
+                    }}
+                  />
+                </div>
+                <span className="text-[9px] text-text-primary w-9 text-right tabular-nums">
+                  {itemScale}px
+                </span>
+              </div>
+            </>
+          )}
+
+          {/* 4. 拡張バーの折りたたみトグル */}
+          <button
+            type="button"
+            onClick={() => setIsFloatingUiExpanded((prev) => !prev)}
+            className="h-5 w-5 rounded-[2px] flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer shrink-0"
+            title={
+              isFloatingUiExpanded
+                ? t("Minimize floating controls", "フローティング操作を最小化")
+                : t("Expand UI & Size controls", "UI個別切替・サイズ調整を展開")
+            }
+          >
+            {isFloatingUiExpanded ? <ChevronRight size={12} /> : <ChevronLeft size={12} />}
+          </button>
+        </motion.div>
       )}
 
       {/* Top Header */}
       <header className={cn(
         "flex justify-between items-center shrink-0 transition-all duration-300",
-        isHeaderVisible ? "h-10 opacity-100" : "h-0 opacity-0 overflow-hidden pointer-events-none mb-0"
+        isHeaderVisible ? "h-10 opacity-100 mb-4" : "h-0 opacity-0 overflow-hidden pointer-events-none mb-0"
       )}>
         <div className="flex items-start gap-3">
           <div
@@ -8266,19 +8448,144 @@ Images imported: ${importedImages}`);
               )}
             </SolidButton>
 
-            {/* CLEAN VIEW BUTTON (HIDE HEADER & SIDEBAR AT ONCE) */}
-            <SolidButton
-              onClick={toggleCleanView}
-              className={cn(
-                "px-2 transition-all",
-                !isHeaderVisible && !sidebarVisible
-                  ? "border-accent text-accent bg-accent/20"
-                  : "text-text-muted hover:text-text-primary"
+            {/* CLEAN VIEW / UI LAYERS SPLIT BUTTON */}
+            <div className="relative flex items-center" ref={uiMenuRef}>
+              <div
+                className={cn(
+                  "inline-flex items-center h-[34px] border border-btn-border border-b-btn-border-b border-r-btn-border-r bg-btn-bg shadow-[0_2px_4px_rgba(0,0,0,0.2)] transition-all shrink-0",
+                  (!isHeaderVisible || !sidebarVisible || !isDataBankBarVisible || !isSearchBarVisible) &&
+                    "border-accent/70 ring-1 ring-accent/25",
+                  isUiMenuOpen && "border-accent ring-1 ring-accent/30"
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={hideAllUi}
+                  className={cn(
+                    "h-full px-2 flex items-center justify-center transition-colors cursor-pointer select-none",
+                    !isHeaderVisible || !sidebarVisible || !isDataBankBarVisible || !isSearchBarVisible
+                      ? "text-accent bg-accent/15 hover:bg-accent/25"
+                      : "text-btn-text hover:text-btn-hover-text hover:bg-btn-hover-bg"
+                  )}
+                  title={t(
+                    "Clean View: Hide all UI panels at once [U / Numpad *]",
+                    "クリーン表示: 全UIを一括非表示 [U / テンキー *]"
+                  )}
+                >
+                  <EyeOff size={16} />
+                </button>
+                <div className="w-px h-4 bg-panel-border shrink-0" />
+                <button
+                  type="button"
+                  onClick={() => setIsUiMenuOpen((prev) => !prev)}
+                  className={cn(
+                    "w-4 h-full flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer shrink-0 select-none",
+                    isUiMenuOpen && "text-accent bg-accent/10"
+                  )}
+                  title={t("UI Visibility Controls (Data Bank / Search / Sidebar)", "UI表示コントロール（Data Bank・検索・サイドバー個別の表示切替）")}
+                >
+                  {isUiMenuOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+                </button>
+              </div>
+
+              {isUiMenuOpen && (
+                <div
+                  className={cn(
+                    "absolute top-full mt-1.5 right-0 z-50 w-56 py-1 rounded-xs shadow-xl border border-panel-border bg-panel-bg backdrop-blur-md select-none font-mono",
+                    theme === "TRUE_BLACK" && "bg-neutral-950 !border-neutral-700 shadow-2xl"
+                  )}
+                >
+                  <div className="flex items-center justify-between px-3 py-1.5 text-[10px] font-bold border-b border-panel-border text-text-muted">
+                    <span>{t("UI VISIBILITY", "UI表示コントロール")}</span>
+                    <span className="text-[9px] text-accent">U / *</span>
+                  </div>
+
+                  <div className="py-1 border-b border-panel-border/70">
+                    {[
+                      {
+                        key: "header",
+                        label: t("TOP HEADER", "最上段ヘッダー"),
+                        active: isHeaderVisible,
+                        toggle: () => setIsHeaderVisible((p) => !p),
+                      },
+                      {
+                        key: "bank",
+                        label: t("DATA BANK BAR", "04 DATA BANKS・パンくず"),
+                        active: isDataBankBarVisible,
+                        toggle: () => setIsDataBankBarVisible((p) => !p),
+                      },
+                      {
+                        key: "search",
+                        label: t("SEARCH & SIZE BAR", "検索・サイズ抽出バー"),
+                        active: isSearchBarVisible,
+                        toggle: () => setIsSearchBarVisible((p) => !p),
+                      },
+                      {
+                        key: "sidebar",
+                        label: t("SIDEBAR", "サイドバー"),
+                        active: sidebarVisible,
+                        toggle: () => setSidebarVisible((p) => !p),
+                      },
+                    ].map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={item.toggle}
+                        className="w-full flex items-center justify-between px-3 py-1.5 text-[10px] font-bold text-text-secondary hover:bg-white/5 hover:text-text-primary transition-colors text-left cursor-pointer"
+                      >
+                        <span>{item.label}</span>
+                        <span
+                          className={cn(
+                            "px-1.5 py-0.5 rounded-[2px] text-[9px] border",
+                            item.active
+                              ? "border-accent/50 bg-accent/15 text-accent"
+                              : "border-panel-border bg-root-bg text-text-muted"
+                          )}
+                        >
+                          {item.active ? "ON" : "OFF"}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="py-1 flex flex-col gap-0.5 px-1.5 pt-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsHeaderVisible(true);
+                        setIsDataBankBarVisible(false);
+                        setIsSearchBarVisible(false);
+                        setSidebarVisible(false);
+                        setIsUiMenuOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between px-2 py-1 text-[10px] text-text-secondary hover:text-text-primary hover:bg-white/5 rounded-[2px] transition-colors cursor-pointer"
+                    >
+                      <span>{t("HEADER ONLY MODE", "ヘッダーのみ残す")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        restoreAllUi();
+                        setIsUiMenuOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between px-2 py-1 text-[10px] text-accent hover:bg-accent/15 rounded-[2px] font-bold transition-colors cursor-pointer"
+                    >
+                      <span>{t("RESTORE ALL UI", "すべて復元")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hideAllUi();
+                        setIsUiMenuOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between px-2 py-1 text-[10px] text-text-muted hover:text-text-primary hover:bg-white/5 rounded-[2px] transition-colors cursor-pointer"
+                    >
+                      <span>{t("HIDE ALL (CLEAN VIEW)", "全UI非表示（クリーン）")}</span>
+                    </button>
+                  </div>
+                </div>
               )}
-              title={t("Toggle Clean View (Hide Header & Sidebar at once)", "クリーン表示（ヘッダーとサイドバーを一発非表示）")}
-            >
-              <EyeOff size={16} />
-            </SolidButton>
+            </div>
 
             <SolidButton
               onClick={() =>
@@ -9484,7 +9791,7 @@ Images imported: ${importedImages}`);
                                   U / テンキー *
                                 </kbd>
                                 <span className="text-text-secondary truncate font-bold text-accent">
-                                  {t("Toggle Clean View (Hide Header & Sidebar)", "クリーン表示（ヘッダー・サイドバー非表示）")}
+                                  {t("Toggle Clean View (Hide / Restore All UI)", "クリーン表示（全UIの一括非表示・復元）")}
                                 </span>
                               </div>
                             </div>
@@ -10665,9 +10972,9 @@ Images imported: ${importedImages}`);
 
           <Panel
             className="main-content-panel flex-1 relative overflow-hidden"
-            title={<span>{t("04 DATA BANKS", "04 データバンク")}</span>}
+            title={(isDataBankBarVisible || isSelectionMode) ? <span>{t("04 DATA BANKS", "04 データバンク")}</span> : undefined}
             headerRight={
-              isSelectionMode ? (
+              !(isDataBankBarVisible || isSelectionMode) ? undefined : isSelectionMode ? (
                 <div className="flex items-center gap-3">
                   {/* カオルさまご指定の「適用（カスタム順として保存）」ボタン: テーマ調和モノトーン */}
                   <button
@@ -11154,7 +11461,7 @@ Images imported: ${importedImages}`);
             contentClassName="p-0 overflow-hidden flex flex-col flex-1 relative"
           >
             {/* Top Fixed Opaque Breadcrumb Bar for ALL Views (Folder Explorer, Category Images, and Dataset) */}
-            {(() => {
+            {isDataBankBarVisible && (() => {
               const isExplorer = activeDatasetId === null && !isCategoryImagesView && !isScopeExtractView;
               const currentDataset = activeDatasetId ? datasets.find((d) => d.id === activeDatasetId) : null;
               const currentCatId = isCategoryImagesView ? activeCategoryId : (currentDataset?.categoryId || activeCategoryId || null);
@@ -11393,6 +11700,7 @@ Images imported: ${importedImages}`);
             })()}
 
             {/* 04 DATA BANKS 強化検索バー (Log Viewerスタイル) */}
+            {isSearchBarVisible && (
             <div className="w-full bg-panel-bg/95 border-b border-panel-border p-2.5 px-4 font-mono text-xs flex flex-col gap-2 shrink-0 z-20 shadow-xs">
               {/* 上段: 検索キーワード入力欄 + 検索ボタン + 検索解除ボタン */}
               <div className="flex items-center gap-2">
@@ -11703,6 +12011,7 @@ Images imported: ${importedImages}`);
                   </div>
                 )}
             </div>
+            )}
 
             <div
               ref={scatterContainerRef}
@@ -15817,7 +16126,12 @@ Images imported: ${importedImages}`);
         )}
       </AnimatePresence>
 
-      <footer className="flex justify-between text-[10px] font-mono text-text-muted uppercase tracking-widest shrink-0">
+      <footer
+        className={cn(
+          "flex justify-between text-[10px] font-mono text-text-muted uppercase tracking-widest shrink-0 transition-all duration-300",
+          isHeaderVisible ? "mt-4 opacity-100" : "h-0 opacity-0 overflow-hidden pointer-events-none mt-0"
+        )}
+      >
         <span>SYSTEM_READY_</span>
         <span>ENGINE IDLE</span>
       </footer>
