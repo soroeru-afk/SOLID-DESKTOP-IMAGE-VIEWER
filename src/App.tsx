@@ -8095,15 +8095,19 @@ Images imported: ${importedImages}`);
 
       {/* Top Header */}
       <header className={cn(
-        "flex justify-between items-center shrink-0 transition-all duration-300",
+        "flex items-center gap-4 shrink-0 transition-all duration-300",
         isHeaderVisible
           ? cn("h-10 opacity-100", isFramelessMode ? "px-4 pt-3 pb-3 box-content mb-0" : "mb-4")
           : "h-0 opacity-0 overflow-hidden pointer-events-none mb-0"
       )}>
-        <div className="flex items-start gap-3">
+        {/* Left Title Column (aligned at least to sidebar width, protected from right-side tool intrusion) */}
+        <div
+          className="flex items-start gap-3 shrink-0"
+          style={sidebarVisible ? { minWidth: `${sidebarWidth}px` } : undefined}
+        >
           <div
             className={cn(
-              "w-8 h-8 flex items-center justify-center rounded-none text-accent",
+              "w-8 h-8 flex items-center justify-center rounded-none text-accent shrink-0",
               isLightGrayTheme || isGrayTheme || isWhiteTheme
                 ? "bg-white border border-panel-border"
                 : "bg-panel-border"
@@ -8111,344 +8115,349 @@ Images imported: ${importedImages}`);
           >
             <ScatterChart size={18} />
           </div>
-          <div className="flex flex-col mr-8 pt-0.5">
-            <h1 className="font-sans font-semibold tracking-widest text-lg text-text-primary uppercase leading-none">
+          <div className="flex-1 min-w-0 flex flex-col pt-0.5">
+            <h1 className="font-sans font-semibold tracking-widest text-lg text-text-primary uppercase leading-none whitespace-nowrap">
               SOLID DESKTOP IMAGE VIEWER
             </h1>
-            <span className="text-[10px] font-mono text-text-muted mt-1 uppercase tracking-widest opacity-80">
-              v1.1.0 OS
-            </span>
+            <div className="flex items-center justify-between gap-3 mt-1">
+              <span className="text-[10px] font-mono text-text-muted uppercase tracking-widest opacity-80 leading-none whitespace-nowrap">
+                v1.1.0 OS
+              </span>
+              <div className="flex bg-btn-bg rounded-[2px] border border-btn-border overflow-hidden text-[9px] font-mono font-bold leading-none h-[16px] shrink-0">
+                <button
+                  type="button"
+                  className={cn(
+                    "px-1.5 transition-colors cursor-pointer",
+                    language === "EN"
+                      ? "bg-btn-active-bg text-btn-active-text"
+                      : "bg-btn-bg text-btn-text opacity-75 hover:opacity-100 hover:bg-btn-hover-bg hover:text-btn-hover-text"
+                  )}
+                  onClick={() => setLanguage("EN")}
+                  title="English"
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  className={cn(
+                    "px-1.5 transition-colors cursor-pointer border-l border-btn-border",
+                    language === "JP"
+                      ? "bg-btn-active-bg text-btn-active-text"
+                      : "bg-btn-bg text-btn-text opacity-75 hover:opacity-100 hover:bg-btn-hover-bg hover:text-btn-hover-text"
+                  )}
+                  onClick={() => setLanguage("JP")}
+                  title="日本語"
+                >
+                  JP
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-4 h-full">
-          <div className="flex items-center gap-2 h-full">
-            <span className="text-[10px] uppercase font-mono tracking-widest text-text-muted">SIZE:</span>
-            <div className="w-40 flex items-center">
-              <input
-                type="range"
-                min="60"
-                max={sliderMaxScale}
-                value={Math.min(itemScale, sliderMaxScale)}
-                onPointerDown={() => {
-                  isSliderInteractingRef.current = true;
-                  scaleAnchorRef.current = captureScrollAnchor();
-                }}
-                onChange={(e) => setItemScale(Number(e.target.value))}
-                onPointerUp={(e) => {
-                  isSliderInteractingRef.current = false;
-                  requestAnimationFrame(() => {
-                    adjustAnchorScroll();
-                    setTimeout(() => {
+        {/* Right Toolbar Column (single fixed row, never wraps or enters title/sidebar column) */}
+        <div className="flex-1 min-w-0 h-full flex items-center overflow-x-clip">
+          <div className="flex items-center gap-4 h-full flex-nowrap shrink-0 ml-auto">
+            <div className="flex items-center gap-2 h-full shrink-0">
+              <span className="text-[10px] uppercase font-mono tracking-widest text-text-muted">SIZE:</span>
+              <div className="w-40 flex items-center">
+                <input
+                  type="range"
+                  min="60"
+                  max={sliderMaxScale}
+                  value={Math.min(itemScale, sliderMaxScale)}
+                  onPointerDown={() => {
+                    isSliderInteractingRef.current = true;
+                    scaleAnchorRef.current = captureScrollAnchor();
+                  }}
+                  onChange={(e) => setItemScale(Number(e.target.value))}
+                  onPointerUp={(e) => {
+                    isSliderInteractingRef.current = false;
+                    requestAnimationFrame(() => {
                       adjustAnchorScroll();
-                      scaleAnchorRef.current = null;
-                    }, 80);
-                  });
-                  (e.currentTarget as HTMLElement).blur();
-                }}
-                onMouseUp={(e) => {
-                  isSliderInteractingRef.current = false;
-                  requestAnimationFrame(() => {
-                    adjustAnchorScroll();
-                    setTimeout(() => {
-                      adjustAnchorScroll();
-                      scaleAnchorRef.current = null;
-                    }, 80);
-                  });
-                  (e.currentTarget as HTMLElement).blur();
-                }}
-                onTouchEnd={() => {
-                  isSliderInteractingRef.current = false;
-                  requestAnimationFrame(() => {
-                    adjustAnchorScroll();
-                    setTimeout(() => {
-                      adjustAnchorScroll();
-                      scaleAnchorRef.current = null;
-                    }, 80);
-                  });
-                }}
-                onPointerCancel={() => {
-                  isSliderInteractingRef.current = false;
-                  setTimeout(() => {
-                    scaleAnchorRef.current = null;
-                  }, 80);
-                }}
-                onBlur={() => {
-                  isSliderInteractingRef.current = false;
-                  setTimeout(() => {
-                    scaleAnchorRef.current = null;
-                  }, 80);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
+                      setTimeout(() => {
+                        adjustAnchorScroll();
+                        scaleAnchorRef.current = null;
+                      }, 80);
+                    });
                     (e.currentTarget as HTMLElement).blur();
-                  }
-                }}
-              />
-            </div>
-            <span className="text-[10px] font-mono text-text-primary w-12 text-right tabular-nums">{displayedScalePx}px</span>
-          </div>
-
-          <div className="flex items-center gap-2 h-full">
-            <span className="text-[10px] uppercase font-mono tracking-widest text-text-muted">GAP:</span>
-            <div className="w-40 flex items-center">
-              <input
-                type="range"
-                min="0"
-                max="120"
-                value={gridGap}
-                onPointerDown={() => {
-                  isSliderInteractingRef.current = true;
-                  scaleAnchorRef.current = captureScrollAnchor();
-                }}
-                onChange={(e) => setGridGap(Number(e.target.value))}
-                onPointerUp={(e) => {
-                  isSliderInteractingRef.current = false;
-                  requestAnimationFrame(() => {
-                    adjustAnchorScroll();
-                    setTimeout(() => {
+                  }}
+                  onMouseUp={(e) => {
+                    isSliderInteractingRef.current = false;
+                    requestAnimationFrame(() => {
                       adjustAnchorScroll();
-                      scaleAnchorRef.current = null;
-                    }, 80);
-                  });
-                  (e.currentTarget as HTMLElement).blur();
-                }}
-                onMouseUp={(e) => {
-                  isSliderInteractingRef.current = false;
-                  requestAnimationFrame(() => {
-                    adjustAnchorScroll();
-                    setTimeout(() => {
-                      adjustAnchorScroll();
-                      scaleAnchorRef.current = null;
-                    }, 80);
-                  });
-                  (e.currentTarget as HTMLElement).blur();
-                }}
-                onTouchEnd={() => {
-                  isSliderInteractingRef.current = false;
-                  requestAnimationFrame(() => {
-                    adjustAnchorScroll();
-                    setTimeout(() => {
-                      adjustAnchorScroll();
-                      scaleAnchorRef.current = null;
-                    }, 80);
-                  });
-                }}
-                onPointerCancel={() => {
-                  isSliderInteractingRef.current = false;
-                  setTimeout(() => {
-                    scaleAnchorRef.current = null;
-                  }, 80);
-                }}
-                onBlur={() => {
-                  isSliderInteractingRef.current = false;
-                  setTimeout(() => {
-                    scaleAnchorRef.current = null;
-                  }, 80);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
+                      setTimeout(() => {
+                        adjustAnchorScroll();
+                        scaleAnchorRef.current = null;
+                      }, 80);
+                    });
                     (e.currentTarget as HTMLElement).blur();
-                  }
-                }}
-              />
-            </div>
-            <span className="text-[10px] font-mono text-text-primary w-10 text-right">{gridGap}px</span>
-          </div>
-
-          <div className="flex items-center gap-2 h-full">
-            <span className="text-[10px] uppercase font-mono tracking-widest text-text-muted">
-              CANVAS:
-            </span>
-            <div className="flex gap-1 h-full py-2 items-center font-mono">
-              <SolidButton active={canvasBg === "theme"} onClick={() => setCanvasBg("theme")} className="w-[52px] h-6 px-0 py-0 text-[10px] tracking-wider justify-center flex items-center" title={t("Blend with current UI theme", "テーマ背景になじむ色")}>THEME</SolidButton>
-              <SolidButton active={canvasBg === "auto"} onClick={() => setCanvasBg("auto")} className="w-[52px] h-6 px-0 py-0 text-[10px] tracking-wider justify-center flex items-center" title={t("Auto detect image background", "画像解析オート（白・黒自動判定）")}>AUTO</SolidButton>
-              <SolidButton active={canvasBg === "black"} onClick={() => setCanvasBg("black")} className="w-[52px] h-6 px-0 py-0 text-[10px] tracking-wider justify-center flex items-center" title={t("Force black background", "ブラック背景に固定")}>BLACK</SolidButton>
-              <SolidButton active={canvasBg === "white"} onClick={() => setCanvasBg("white")} className="w-[52px] h-6 px-0 py-0 text-[10px] tracking-wider justify-center flex items-center" title={t("Force white background", "ホワイト背景に固定")}>WHITE</SolidButton>
-              <SolidButton active={canvasBg === "checker"} onClick={() => setCanvasBg("checker")} className="w-[52px] h-6 px-0 py-0 text-[10px] tracking-widest justify-center flex items-center" title={t("Force checkerboard background", "透明格子背景に固定")}>CHK</SolidButton>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 h-full">
-            <span className="text-[10px] uppercase font-mono tracking-widest text-text-muted">
-              FONT:
-            </span>
-            <select
-              value={appFont}
-              onChange={(e) => setAppFont(e.target.value as any)}
-              className="bg-panel-bg outline-none text-[10px] uppercase font-mono tracking-wider text-text-primary cursor-pointer border h-6 px-2 border-panel-border rounded"
-            >
-              <option value="GOTHIC">GOTHIC</option>
-              <option value="MARU">MARU</option>
-              <option value="MEIRYO">MEIRYO</option>
-              <option value="MONO">MONO</option>
-            </select>
-          </div>
-
-          {/* THEME SWITCHER (SPLIT BUTTON + PULLDOWN DROPDOWN) */}
-          <div className="relative flex items-center h-full" ref={themeMenuRef}>
-            <div
-              className={cn(
-                "inline-flex items-center h-6 w-[116px] border border-panel-border bg-panel-bg rounded transition-all shrink-0",
-                theme === "TRUE_BLACK" ? "!border-neutral-600 bg-neutral-950" : "",
-                isThemeMenuOpen ? "border-accent ring-1 ring-accent/30" : ""
-              )}
-            >
-              {/* トグルボタン: クリックで次のテーマへ順次切替（固定幅でサイズが一切変わらない） */}
-              <button
-                type="button"
-                onClick={cycleTheme}
-                className={cn(
-                  "flex-1 h-full pl-2 pr-1 flex items-center gap-1.5 text-[10px] font-mono font-bold tracking-wider text-text-primary hover:text-accent hover:bg-white/5 transition-colors cursor-pointer overflow-hidden select-none",
-                  theme === "TRUE_BLACK" && "hover:bg-neutral-900"
-                )}
-                title={t("Cycle Theme (Click to toggle next theme)", "テーマをトグル切替（クリックで次のテーマへ）")}
-              >
-                <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/25 shadow-xs"
-                  style={{
-                    backgroundColor:
-                      theme === "NAVY"
-                        ? "#2563eb"
-                        : theme === "BLACK"
-                        ? "#334155"
-                        : theme === "TRUE_BLACK"
-                        ? "#000000"
-                        : theme === "PAPER"
-                        ? "#d9532f"
-                        : theme === "PINK"
-                        ? "#e06b8b"
-                        : theme === "WHITE"
-                        ? "#ffffff"
-                        : theme === "LIGHT"
-                        ? "#0284c7"
-                        : theme === "LIGHT_GRAY"
-                        ? "#bfbfbf"
-                        : theme === "GRAY"
-                        ? "#808080"
-                        : theme === "BROWN"
-                        ? "#b45309"
-                        : theme === "MOCHA"
-                        ? "#8c6853"
-                        : theme === "OLIVE"
-                        ? "#658348"
-                        : "#dc2626",
+                  }}
+                  onTouchEnd={() => {
+                    isSliderInteractingRef.current = false;
+                    requestAnimationFrame(() => {
+                      adjustAnchorScroll();
+                      setTimeout(() => {
+                        adjustAnchorScroll();
+                        scaleAnchorRef.current = null;
+                      }, 80);
+                    });
+                  }}
+                  onPointerCancel={() => {
+                    isSliderInteractingRef.current = false;
+                    setTimeout(() => {
+                      scaleAnchorRef.current = null;
+                    }, 80);
+                  }}
+                  onBlur={() => {
+                    isSliderInteractingRef.current = false;
+                    setTimeout(() => {
+                      scaleAnchorRef.current = null;
+                    }, 80);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      (e.currentTarget as HTMLElement).blur();
+                    }
                   }}
                 />
-                <span className="truncate">
-                  {theme === "TRUE_BLACK" ? "T-BLACK" : theme === "LIGHT_GRAY" ? "L-GRAY" : theme}
-                </span>
-              </button>
-
-              {/* 区切り線 */}
-              <div className="w-px h-3.5 bg-panel-border shrink-0" />
-
-              {/* プルダウン展開ボタン（矢印） */}
-              <button
-                type="button"
-                onClick={() => setIsThemeMenuOpen((prev) => !prev)}
-                className={cn(
-                  "w-5 h-full flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer shrink-0 select-none",
-                  isThemeMenuOpen && "text-accent bg-accent/10"
-                )}
-                title={t("Open Theme Menu", "テーマメニューを開く")}
-              >
-                {isThemeMenuOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
-              </button>
+              </div>
+              <span className="text-[10px] font-mono text-text-primary w-12 text-right tabular-nums">{displayedScalePx}px</span>
             </div>
 
-            {/* プルダウンメニュー（真下に展開） */}
-            {isThemeMenuOpen && (
+            <div className="flex items-center gap-2 h-full shrink-0">
+              <span className="text-[10px] uppercase font-mono tracking-widest text-text-muted">GAP:</span>
+              <div className="w-40 flex items-center">
+                <input
+                  type="range"
+                  min="0"
+                  max="120"
+                  value={gridGap}
+                  onPointerDown={() => {
+                    isSliderInteractingRef.current = true;
+                    scaleAnchorRef.current = captureScrollAnchor();
+                  }}
+                  onChange={(e) => setGridGap(Number(e.target.value))}
+                  onPointerUp={(e) => {
+                    isSliderInteractingRef.current = false;
+                    requestAnimationFrame(() => {
+                      adjustAnchorScroll();
+                      setTimeout(() => {
+                        adjustAnchorScroll();
+                        scaleAnchorRef.current = null;
+                      }, 80);
+                    });
+                    (e.currentTarget as HTMLElement).blur();
+                  }}
+                  onMouseUp={(e) => {
+                    isSliderInteractingRef.current = false;
+                    requestAnimationFrame(() => {
+                      adjustAnchorScroll();
+                      setTimeout(() => {
+                        adjustAnchorScroll();
+                        scaleAnchorRef.current = null;
+                      }, 80);
+                    });
+                    (e.currentTarget as HTMLElement).blur();
+                  }}
+                  onTouchEnd={() => {
+                    isSliderInteractingRef.current = false;
+                    requestAnimationFrame(() => {
+                      adjustAnchorScroll();
+                      setTimeout(() => {
+                        adjustAnchorScroll();
+                        scaleAnchorRef.current = null;
+                      }, 80);
+                    });
+                  }}
+                  onPointerCancel={() => {
+                    isSliderInteractingRef.current = false;
+                    setTimeout(() => {
+                      scaleAnchorRef.current = null;
+                    }, 80);
+                  }}
+                  onBlur={() => {
+                    isSliderInteractingRef.current = false;
+                    setTimeout(() => {
+                      scaleAnchorRef.current = null;
+                    }, 80);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      (e.currentTarget as HTMLElement).blur();
+                    }
+                  }}
+                />
+              </div>
+              <span className="text-[10px] font-mono text-text-primary w-10 text-right">{gridGap}px</span>
+            </div>
+
+            <div className="flex items-center gap-2 h-full shrink-0">
+              <span className="text-[10px] uppercase font-mono tracking-widest text-text-muted">
+                CANVAS:
+              </span>
+              <div className="flex gap-1 h-full py-2 items-center font-mono">
+                <SolidButton active={canvasBg === "theme"} onClick={() => setCanvasBg("theme")} className="w-[52px] h-6 px-0 py-0 text-[10px] tracking-wider justify-center flex items-center" title={t("Blend with current UI theme", "テーマ背景になじむ色")}>THEME</SolidButton>
+                <SolidButton active={canvasBg === "auto"} onClick={() => setCanvasBg("auto")} className="w-[52px] h-6 px-0 py-0 text-[10px] tracking-wider justify-center flex items-center" title={t("Auto detect image background", "画像解析オート（白・黒自動判定）")}>AUTO</SolidButton>
+                <SolidButton active={canvasBg === "black"} onClick={() => setCanvasBg("black")} className="w-[52px] h-6 px-0 py-0 text-[10px] tracking-wider justify-center flex items-center" title={t("Force black background", "ブラック背景に固定")}>BLACK</SolidButton>
+                <SolidButton active={canvasBg === "white"} onClick={() => setCanvasBg("white")} className="w-[52px] h-6 px-0 py-0 text-[10px] tracking-wider justify-center flex items-center" title={t("Force white background", "ホワイト背景に固定")}>WHITE</SolidButton>
+                <SolidButton active={canvasBg === "checker"} onClick={() => setCanvasBg("checker")} className="w-[52px] h-6 px-0 py-0 text-[10px] tracking-widest justify-center flex items-center" title={t("Force checkerboard background", "透明格子背景に固定")}>CHK</SolidButton>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 h-full shrink-0">
+              <span className="text-[10px] uppercase font-mono tracking-widest text-text-muted">
+                FONT:
+              </span>
+              <select
+                value={appFont}
+                onChange={(e) => setAppFont(e.target.value as any)}
+                className="bg-panel-bg outline-none text-[10px] uppercase font-mono tracking-wider text-text-primary cursor-pointer border h-6 px-2 border-panel-border rounded"
+              >
+                <option value="GOTHIC">GOTHIC</option>
+                <option value="MARU">MARU</option>
+                <option value="MEIRYO">MEIRYO</option>
+                <option value="MONO">MONO</option>
+              </select>
+            </div>
+
+            {/* THEME SWITCHER (SPLIT BUTTON + PULLDOWN DROPDOWN) */}
+            <div className="relative flex items-center h-full shrink-0" ref={themeMenuRef}>
               <div
                 className={cn(
-                  "absolute top-full mt-1.5 right-0 z-50 w-44 py-1 rounded shadow-xl border border-panel-border bg-panel-bg backdrop-blur-md select-none",
-                  theme === "TRUE_BLACK" && "bg-neutral-950 !border-neutral-700 shadow-2xl"
+                  "inline-flex items-center h-6 w-[116px] border border-panel-border bg-panel-bg rounded transition-all shrink-0",
+                  theme === "TRUE_BLACK" ? "!border-neutral-600 bg-neutral-950" : "",
+                  isThemeMenuOpen ? "border-accent ring-1 ring-accent/30" : ""
                 )}
               >
-                {/* メニューヘッダー */}
-                <div className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold border-b border-panel-border text-text-muted">
-                  <Palette size={12} className="text-accent shrink-0" />
-                  <span>{t("THEME SWITCH", "テーマ切り替え")}</span>
-                </div>
+                {/* トグルボタン: クリックで次のテーマへ順次切替（固定幅でサイズが一切変わらない） */}
+                <button
+                  type="button"
+                  onClick={cycleTheme}
+                  className={cn(
+                    "flex-1 h-full pl-2 pr-1 flex items-center gap-1.5 text-[10px] font-mono font-bold tracking-wider text-text-primary hover:text-accent hover:bg-white/5 transition-colors cursor-pointer overflow-hidden select-none",
+                    theme === "TRUE_BLACK" && "hover:bg-neutral-900"
+                  )}
+                  title={t("Cycle Theme (Click to toggle next theme)", "テーマをトグル切替（クリックで次のテーマへ）")}
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/25 shadow-xs"
+                    style={{
+                      backgroundColor:
+                        theme === "NAVY"
+                          ? "#2563eb"
+                          : theme === "BLACK"
+                          ? "#334155"
+                          : theme === "TRUE_BLACK"
+                          ? "#000000"
+                          : theme === "PAPER"
+                          ? "#d9532f"
+                          : theme === "PINK"
+                          ? "#e06b8b"
+                          : theme === "WHITE"
+                          ? "#ffffff"
+                          : theme === "LIGHT"
+                          ? "#0284c7"
+                          : theme === "LIGHT_GRAY"
+                          ? "#bfbfbf"
+                          : theme === "GRAY"
+                          ? "#808080"
+                          : theme === "BROWN"
+                          ? "#b45309"
+                          : theme === "MOCHA"
+                          ? "#8c6853"
+                          : theme === "OLIVE"
+                          ? "#658348"
+                          : "#dc2626",
+                    }}
+                  />
+                  <span className="truncate">
+                    {theme === "TRUE_BLACK" ? "T-BLACK" : theme === "LIGHT_GRAY" ? "L-GRAY" : theme}
+                  </span>
+                </button>
 
-                {/* テーマリスト */}
-                <div className="py-1">
-                  {[
-                    { id: "WHITE", label: "WHITE", dot: "#ffffff" },
-                    { id: "LIGHT", label: "LIGHT", dot: "#0284c7" },
-                    { id: "LIGHT_GRAY", label: "LIGHT GRAY", dot: "#bfbfbf" },
-                    { id: "GRAY", label: "GRAY", dot: "#808080" },
-                    { id: "NAVY", label: "NAVY", dot: "#2563eb" },
-                    { id: "BLACK", label: "BLACK", dot: "#334155" },
-                    { id: "TRUE_BLACK", label: "TRUE BLACK", dot: "#000000" },
-                    { id: "PINK", label: "PINK", dot: "#e06b8b" },
-                    { id: "BROWN", label: "BROWN", dot: "#b45309" },
-                    { id: "MOCHA", label: "MOCHA", dot: "#8c6853" },
-                    { id: "PAPER", label: "PAPER", dot: "#d9532f" },
-                    { id: "OLIVE", label: "OLIVE", dot: "#658348" },
-                    { id: "RED", label: "RED", dot: "#dc2626" },
-                  ].map((thm) => {
-                    const isSelected = theme === thm.id;
-                    return (
-                      <button
-                        key={thm.id}
-                        type="button"
-                        onClick={() => {
-                          setTheme(thm.id as any);
-                          setIsThemeMenuOpen(false);
-                        }}
-                        className={cn(
-                          "w-full flex items-center justify-between px-3 py-1.5 text-[11px] font-mono font-bold transition-colors text-left cursor-pointer",
-                          isSelected
-                            ? "bg-accent/15 text-text-primary"
-                            : "text-text-secondary hover:bg-white/5 hover:text-text-primary",
-                          theme === "TRUE_BLACK" && !isSelected && "hover:bg-neutral-900"
-                        )}
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <span
-                            className="w-3 h-3 rounded-full shrink-0 border border-black/25 shadow-xs"
-                            style={{ backgroundColor: thm.dot }}
-                          />
-                          <span>{thm.label}</span>
-                        </div>
-                        {isSelected && <Check size={12} className="text-accent shrink-0 ml-1.5" />}
-                      </button>
-                    );
-                  })}
-                </div>
+                {/* 区切り線 */}
+                <div className="w-px h-3.5 bg-panel-border shrink-0" />
+
+                {/* プルダウン展開ボタン（矢印） */}
+                <button
+                  type="button"
+                  onClick={() => setIsThemeMenuOpen((prev) => !prev)}
+                  className={cn(
+                    "w-5 h-full flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer shrink-0 select-none",
+                    isThemeMenuOpen && "text-accent bg-accent/10"
+                  )}
+                  title={t("Open Theme Menu", "テーマメニューを開く")}
+                >
+                  {isThemeMenuOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+                </button>
               </div>
-            )}
-          </div>
 
-          <div className="w-px h-6 bg-panel-border mx-1" />
+              {/* プルダウンメニュー（真下に展開） */}
+              {isThemeMenuOpen && (
+                <div
+                  className={cn(
+                    "absolute top-full mt-1.5 right-0 z-50 w-44 py-1 rounded shadow-xl border border-panel-border bg-panel-bg backdrop-blur-md select-none",
+                    theme === "TRUE_BLACK" && "bg-neutral-950 !border-neutral-700 shadow-2xl"
+                  )}
+                >
+                  {/* メニューヘッダー */}
+                  <div className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold border-b border-panel-border text-text-muted">
+                    <Palette size={12} className="text-accent shrink-0" />
+                    <span>{t("THEME SWITCH", "テーマ切り替え")}</span>
+                  </div>
 
-          <div className="flex bg-root-bg rounded border border-panel-border overflow-hidden text-[10px] font-mono leading-none h-6 hidden sm:flex">
-            <button
-              className={cn(
-                "px-2 transition-colors",
-                language === "EN"
-                  ? "bg-text-secondary text-root-bg"
-                  : "bg-panel-bg text-text-muted hover:text-text-primary",
+                  {/* テーマリスト */}
+                  <div className="py-1">
+                    {[
+                      { id: "WHITE", label: "WHITE", dot: "#ffffff" },
+                      { id: "LIGHT", label: "LIGHT", dot: "#0284c7" },
+                      { id: "LIGHT_GRAY", label: "LIGHT GRAY", dot: "#bfbfbf" },
+                      { id: "GRAY", label: "GRAY", dot: "#808080" },
+                      { id: "NAVY", label: "NAVY", dot: "#2563eb" },
+                      { id: "BLACK", label: "BLACK", dot: "#334155" },
+                      { id: "TRUE_BLACK", label: "TRUE BLACK", dot: "#000000" },
+                      { id: "PINK", label: "PINK", dot: "#e06b8b" },
+                      { id: "BROWN", label: "BROWN", dot: "#b45309" },
+                      { id: "MOCHA", label: "MOCHA", dot: "#8c6853" },
+                      { id: "PAPER", label: "PAPER", dot: "#d9532f" },
+                      { id: "OLIVE", label: "OLIVE", dot: "#658348" },
+                      { id: "RED", label: "RED", dot: "#dc2626" },
+                    ].map((thm) => {
+                      const isSelected = theme === thm.id;
+                      return (
+                        <button
+                          key={thm.id}
+                          type="button"
+                          onClick={() => {
+                            setTheme(thm.id as any);
+                            setIsThemeMenuOpen(false);
+                          }}
+                          className={cn(
+                            "w-full flex items-center justify-between px-3 py-1.5 text-[11px] font-mono font-bold transition-colors text-left cursor-pointer",
+                            isSelected
+                              ? "bg-accent/15 text-text-primary"
+                              : "text-text-secondary hover:bg-white/5 hover:text-text-primary",
+                            theme === "TRUE_BLACK" && !isSelected && "hover:bg-neutral-900"
+                          )}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className="w-3 h-3 rounded-full shrink-0 border border-black/25 shadow-xs"
+                              style={{ backgroundColor: thm.dot }}
+                            />
+                            <span>{thm.label}</span>
+                          </div>
+                          {isSelected && <Check size={12} className="text-accent shrink-0 ml-1.5" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
-              onClick={() => setLanguage("EN")}
-            >
-              EN
-            </button>
-            <button
-              className={cn(
-                "px-2 transition-colors",
-                language === "JP"
-                  ? "bg-text-secondary text-root-bg"
-                  : "bg-panel-bg text-text-muted hover:text-text-primary",
-              )}
-              onClick={() => setLanguage("JP")}
-            >
-              JP
-            </button>
-          </div>
+            </div>
 
-          <div className="flex items-center gap-2 h-full border-l border-panel-border pl-4">
+            <div className="flex items-center gap-2 h-full border-l border-panel-border pl-4 shrink-0">
             {!isOnline && (
               <div className="flex items-center gap-1.5 px-2 py-0.5 bg-amber-500/15 border border-amber-500/40 text-amber-400 text-[10px] font-mono tracking-wider animate-pulse select-none">
                 <WifiOff size={11} />
@@ -8659,6 +8668,7 @@ Images imported: ${importedImages}`);
                 <Maximize size={16} />
               )}
             </SolidButton>
+            </div>
           </div>
         </div>
       </header>
