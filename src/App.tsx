@@ -1956,6 +1956,45 @@ export default function App() {
   const [isFramelessMode, setIsFramelessMode] = useState(false);
   const [language, setLanguage] = useState<"EN" | "JP">("EN");
 
+  type UiVisibilityPreset = {
+    header: boolean;
+    bank: boolean;
+    search: boolean;
+    sidebar: boolean;
+    frameless: boolean;
+  };
+
+  const [savedUiPreset, setSavedUiPreset] = useState<UiVisibilityPreset>(() => {
+    try {
+      const raw = localStorage.getItem("app_custom_ui_preset");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          return {
+            header: typeof parsed.header === "boolean" ? parsed.header : false,
+            bank: typeof parsed.bank === "boolean" ? parsed.bank : false,
+            search: typeof parsed.search === "boolean" ? parsed.search : false,
+            sidebar: typeof parsed.sidebar === "boolean" ? parsed.sidebar : false,
+            frameless: typeof parsed.frameless === "boolean" ? parsed.frameless : true,
+          };
+        }
+      }
+    } catch {}
+    return {
+      header: false,
+      bank: false,
+      search: false,
+      sidebar: false,
+      frameless: true,
+    };
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("app_custom_ui_preset", JSON.stringify(savedUiPreset));
+    } catch {}
+  }, [savedUiPreset]);
+
   const isHeaderVisibleRef = useRef(isHeaderVisible);
   isHeaderVisibleRef.current = isHeaderVisible;
 
@@ -1968,7 +2007,53 @@ export default function App() {
   const isSearchBarVisibleRef = useRef(isSearchBarVisible);
   isSearchBarVisibleRef.current = isSearchBarVisible;
 
+  const isFramelessModeRef = useRef(isFramelessMode);
+  isFramelessModeRef.current = isFramelessMode;
+
+  const savedUiPresetRef = useRef(savedUiPreset);
+  savedUiPresetRef.current = savedUiPreset;
+
   const t = React.useCallback((en: string, jp: string) => (language === "JP" ? jp : en), [language]);
+
+  const setUiVisibilityLayer = React.useCallback((patch: Partial<UiVisibilityPreset>) => {
+    const next: UiVisibilityPreset = {
+      header: patch.header !== undefined ? patch.header : isHeaderVisibleRef.current,
+      bank: patch.bank !== undefined ? patch.bank : isDataBankBarVisibleRef.current,
+      search: patch.search !== undefined ? patch.search : isSearchBarVisibleRef.current,
+      sidebar: patch.sidebar !== undefined ? patch.sidebar : sidebarVisibleRef.current,
+      frameless: patch.frameless !== undefined ? patch.frameless : isFramelessModeRef.current,
+    };
+    setIsHeaderVisible(next.header);
+    setIsDataBankBarVisible(next.bank);
+    setIsSearchBarVisible(next.search);
+    setSidebarVisible(next.sidebar);
+    setIsFramelessMode(next.frameless);
+
+    const isAllStandardOn =
+      next.header && next.bank && next.search && next.sidebar && !next.frameless;
+    if (!isAllStandardOn) {
+      setSavedUiPreset({
+        header: patch.header !== undefined ? patch.header : savedUiPresetRef.current.header,
+        bank: next.bank,
+        search: next.search,
+        sidebar: next.sidebar,
+        frameless: next.frameless,
+      });
+    }
+  }, []);
+
+  const updatePresetFromDropdown = React.useCallback((patch: Partial<UiVisibilityPreset>) => {
+    const next: UiVisibilityPreset = {
+      ...savedUiPresetRef.current,
+      ...patch,
+    };
+    setSavedUiPreset(next);
+    // 設定中にヘッダーが消えてバーへ飛ばないようヘッダー表示は維持しつつ、他項目の増減はその場で即時プレビューする
+    setIsDataBankBarVisible(next.bank);
+    setIsSearchBarVisible(next.search);
+    setSidebarVisible(next.sidebar);
+    setIsFramelessMode(next.frameless);
+  }, []);
 
   const restoreAllUi = React.useCallback(() => {
     setIsHeaderVisible(true);
@@ -1980,26 +2065,80 @@ export default function App() {
   }, [t]);
 
   const hideAllUi = React.useCallback(() => {
+    const cleanPreset: UiVisibilityPreset = {
+      header: false,
+      bank: false,
+      search: false,
+      sidebar: false,
+      frameless: true,
+    };
     setIsHeaderVisible(false);
     setSidebarVisible(false);
     setIsDataBankBarVisible(false);
     setIsSearchBarVisible(false);
     setIsFramelessMode(true);
+    setSavedUiPreset(cleanPreset);
     showNotification(t("CLEAN VIEW: ALL UI & FRAMES HIDDEN", "クリーン表示: 全UI・外枠を一括非表示"));
   }, [t]);
+
+  const applySavedUiPreset = React.useCallback(() => {
+    const preset = savedUiPresetRef.current;
+    const isPresetAllStandard =
+      preset.header && preset.bank && preset.search && preset.sidebar && !preset.frameless;
+    const target: UiVisibilityPreset = isPresetAllStandard
+      ? { header: false, bank: false, search: false, sidebar: false, frameless: true }
+      : preset;
+
+    setIsHeaderVisible(target.header);
+    setIsDataBankBarVisible(target.bank);
+    setIsSearchBarVisible(target.search);
+    setSidebarVisible(target.sidebar);
+    setIsFramelessMode(target.frameless);
+
+    const isDefaultClean =
+      !target.header && !target.bank && !target.search && !target.sidebar && target.frameless;
+    showNotification(
+      isDefaultClean
+        ? t("CLEAN VIEW: ALL UI & FRAMES HIDDEN", "クリーン表示: 全UI・外枠を一括非表示")
+        : t("CUSTOM UI PRESET APPLIED", "保存済みのUI表示設定を適用")
+    );
+  }, [t]);
+
+  const handleUiButtonClick = React.useCallback(() => {
+    const preset = savedUiPresetRef.current;
+    const isPresetAllStandard =
+      preset.header && preset.bank && preset.search && preset.sidebar && !preset.frameless;
+    const target: UiVisibilityPreset = isPresetAllStandard
+      ? { header: false, bank: false, search: false, sidebar: false, frameless: true }
+      : preset;
+
+    const isAlreadyMatchingTarget =
+      isHeaderVisibleRef.current === target.header &&
+      isDataBankBarVisibleRef.current === target.bank &&
+      isSearchBarVisibleRef.current === target.search &&
+      sidebarVisibleRef.current === target.sidebar &&
+      isFramelessModeRef.current === target.frameless;
+
+    if (isAlreadyMatchingTarget) {
+      restoreAllUi();
+    } else {
+      applySavedUiPreset();
+    }
+  }, [restoreAllUi, applySavedUiPreset]);
 
   const toggleCleanView = React.useCallback(() => {
     const isAnyHidden =
       !isHeaderVisibleRef.current ||
       !sidebarVisibleRef.current ||
       !isDataBankBarVisibleRef.current ||
-      !isSearchBarVisibleRef.current;
+      !isSearchBarVisibleRef.current ||
+      isFramelessModeRef.current;
     if (isAnyHidden) {
       restoreAllUi();
     } else {
-      hideAllUi();
+      applySavedUiPreset();
     }
-  }, [restoreAllUi, hideAllUi]);
+  }, [restoreAllUi, applySavedUiPreset]);
 
   const toggleCleanViewRef = useRef(toggleCleanView);
   toggleCleanViewRef.current = toggleCleanView;
@@ -7939,7 +8078,7 @@ Images imported: ${importedImages}`);
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsDataBankBarVisible((prev) => !prev)}
+                  onClick={() => setUiVisibilityLayer({ bank: !isDataBankBarVisible })}
                   className={cn(
                     "h-5 px-1.5 rounded-[2px] border text-[9px] font-bold uppercase transition-colors cursor-pointer",
                     isDataBankBarVisible
@@ -7952,7 +8091,7 @@ Images imported: ${importedImages}`);
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsSearchBarVisible((prev) => !prev)}
+                  onClick={() => setUiVisibilityLayer({ search: !isSearchBarVisible })}
                   className={cn(
                     "h-5 px-1.5 rounded-[2px] border text-[9px] font-bold uppercase transition-colors cursor-pointer",
                     isSearchBarVisible
@@ -7965,7 +8104,7 @@ Images imported: ${importedImages}`);
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSidebarVisible((prev) => !prev)}
+                  onClick={() => setUiVisibilityLayer({ sidebar: !sidebarVisible })}
                   className={cn(
                     "h-5 px-1.5 rounded-[2px] border text-[9px] font-bold uppercase transition-colors cursor-pointer",
                     sidebarVisible
@@ -7978,7 +8117,7 @@ Images imported: ${importedImages}`);
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsFramelessMode((prev) => !prev)}
+                  onClick={() => setUiVisibilityLayer({ frameless: !isFramelessMode })}
                   className={cn(
                     "h-5 px-1.5 rounded-[2px] border text-[9px] font-bold uppercase transition-colors cursor-pointer",
                     !isFramelessMode
@@ -8508,7 +8647,10 @@ Images imported: ${importedImages}`);
               >
                 <button
                   type="button"
-                  onClick={hideAllUi}
+                  onClick={() => {
+                    setIsUiMenuOpen(false);
+                    handleUiButtonClick();
+                  }}
                   className={cn(
                     "h-full px-3 flex items-center justify-center gap-1.5 font-mono transition-colors cursor-pointer select-none",
                     !isHeaderVisible || !sidebarVisible || !isDataBankBarVisible || !isSearchBarVisible || isFramelessMode
@@ -8516,8 +8658,8 @@ Images imported: ${importedImages}`);
                       : "text-btn-text hover:text-btn-hover-text hover:bg-btn-hover-bg"
                   )}
                   title={t(
-                    "Clean View: Hide all UI panels at once [U / Numpad *]",
-                    "クリーン表示: 全UIを一括非表示 [U / テンキー *]"
+                    "Apply saved UI visibility layout [U / Numpad *]",
+                    "保存したUI非表示設定を適用 [U / テンキー *]"
                   )}
                 >
                   <EyeOff size={15} strokeWidth={2.1} className="shrink-0" />
@@ -8531,7 +8673,7 @@ Images imported: ${importedImages}`);
                     "w-5 h-full flex items-center justify-center text-btn-text hover:text-btn-hover-text hover:bg-btn-hover-bg transition-colors cursor-pointer shrink-0 select-none",
                     isUiMenuOpen && "text-accent bg-accent/10"
                   )}
-                  title={t("UI Visibility Controls (Data Bank / Search / Sidebar)", "UI表示コントロール（Data Bank・検索・サイドバー個別の表示切替）")}
+                  title={t("UI Visibility Settings (Preset for UI button)", "UI表示設定（UIボタン押下時の表示項目を設定）")}
                 >
                   {isUiMenuOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                 </button>
@@ -8545,7 +8687,7 @@ Images imported: ${importedImages}`);
                   )}
                 >
                   <div className="flex items-center justify-between px-3 py-1.5 text-[10px] font-bold border-b border-panel-border text-text-muted">
-                    <span>{t("UI VISIBILITY", "UI表示コントロール")}</span>
+                    <span>{t("UI HIDE SETTINGS", "UI非表示設定")}</span>
                     <span className="text-[9px] text-accent">U / *</span>
                   </div>
 
@@ -8554,32 +8696,32 @@ Images imported: ${importedImages}`);
                       {
                         key: "header",
                         label: t("TOP HEADER", "最上段ヘッダー"),
-                        active: isHeaderVisible,
-                        toggle: () => setIsHeaderVisible((p) => !p),
+                        active: savedUiPreset.header,
+                        toggle: () => updatePresetFromDropdown({ header: !savedUiPreset.header }),
                       },
                       {
                         key: "bank",
                         label: t("DATA BANK BAR", "04 DATA BANKS・パンくず"),
-                        active: isDataBankBarVisible,
-                        toggle: () => setIsDataBankBarVisible((p) => !p),
+                        active: savedUiPreset.bank,
+                        toggle: () => updatePresetFromDropdown({ bank: !savedUiPreset.bank }),
                       },
                       {
                         key: "search",
                         label: t("SEARCH & SIZE BAR", "検索・サイズ抽出バー"),
-                        active: isSearchBarVisible,
-                        toggle: () => setIsSearchBarVisible((p) => !p),
+                        active: savedUiPreset.search,
+                        toggle: () => updatePresetFromDropdown({ search: !savedUiPreset.search }),
                       },
                       {
                         key: "sidebar",
                         label: t("SIDEBAR", "サイドバー"),
-                        active: sidebarVisible,
-                        toggle: () => setSidebarVisible((p) => !p),
+                        active: savedUiPreset.sidebar,
+                        toggle: () => updatePresetFromDropdown({ sidebar: !savedUiPreset.sidebar }),
                       },
                       {
                         key: "frame",
                         label: t("FRAME (BORDERS)", "枠あり表示（外枠・画像枠線）"),
-                        active: !isFramelessMode,
-                        toggle: () => setIsFramelessMode((p) => !p),
+                        active: !savedUiPreset.frameless,
+                        toggle: () => updatePresetFromDropdown({ frameless: !savedUiPreset.frameless }),
                       },
                     ].map((item) => (
                       <button
@@ -8607,10 +8749,12 @@ Images imported: ${importedImages}`);
                     <button
                       type="button"
                       onClick={() => {
-                        setIsHeaderVisible(true);
-                        setIsDataBankBarVisible(false);
-                        setIsSearchBarVisible(false);
-                        setSidebarVisible(false);
+                        setUiVisibilityLayer({
+                          header: true,
+                          bank: false,
+                          search: false,
+                          sidebar: false,
+                        });
                         setIsUiMenuOpen(false);
                       }}
                       className="w-full flex items-center justify-between px-2 py-1 text-[10px] text-text-secondary hover:text-text-primary hover:bg-white/5 rounded-[2px] transition-colors cursor-pointer"
