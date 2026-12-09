@@ -909,6 +909,7 @@ export default function App() {
     else if (theme === "WHITE") color = "#ffffff";
     else if (theme === "LIGHT") color = "#e2e8f0";
     else if (theme === "LIGHT_GRAY") color = "#e3e3e3";
+    else if (theme === "COOL_GRAY") color = "#bfc9d6";
     else if (theme === "GRAY") color = "#c7c7c7";
     else if (theme === "PAPER") color = "#F2EFE6";
     else if (theme === "RED") color = "#0d0404";
@@ -7908,31 +7909,30 @@ Images imported: ${importedImages}`);
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.94, y: -8 }}
           className={cn(
-            "fixed top-2.5 right-4 z-[100] h-7 px-1.5 border border-panel-border/90 bg-panel-bg/95 rounded-xs shadow-2xl backdrop-blur-md flex items-center gap-1.5 font-mono text-[10px] tracking-wider select-none",
-            theme === "TRUE_BLACK" && "!bg-neutral-950/95 !border-neutral-700"
+            "floating-ui-bar fixed top-2.5 right-4 z-[100] h-7 px-1.5 border border-btn-border bg-panel-bg/95 rounded-xs shadow-[0_6px_20px_rgba(0,0,0,0.45)] backdrop-blur-md flex items-center gap-1.5 font-mono text-[10px] tracking-wider select-none"
           )}
         >
           {/* 1. ワンクリック全復元 (SHOW UI) */}
           <button
             type="button"
             onClick={restoreAllUi}
-            className="h-5 px-2 rounded-[2px] bg-accent/15 hover:bg-accent text-accent hover:text-accent-text border border-accent/40 flex items-center gap-1.5 font-bold uppercase tracking-widest transition-colors cursor-pointer shrink-0"
+            className="h-5 px-2 rounded-[2px] bg-accent/20 hover:bg-accent text-text-primary hover:text-accent-text border border-accent/60 flex items-center gap-1.5 font-bold uppercase tracking-widest transition-colors cursor-pointer shrink-0"
             title={t("Restore all UI panels [U / Numpad *]", "すべてのUIを一括復元 [U / テンキー *]")}
           >
-            <Eye size={12} className="shrink-0" />
+            <Eye size={12} strokeWidth={2.2} className="shrink-0" />
             <span>{t("SHOW UI", "UI復元")}</span>
           </button>
 
           {isFloatingUiExpanded && (
             <>
-              <div className="w-px h-3.5 bg-panel-border shrink-0" />
+              <div className="floating-bar-divider w-px h-3.5 bg-btn-border shrink-0" />
 
-              {/* 2. 段階別 UI 表示トグル群 (HEADER / BANK / SEARCH / SIDE) */}
+              {/* 2. 段階別 UI 表示トグル群 (HEADER / BANK / SEARCH / SIDE / FRAME) */}
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsHeaderVisible(true)}
-                  className="h-5 px-1.5 rounded-[2px] border border-panel-border bg-root-bg/60 text-text-muted hover:text-text-primary hover:border-accent/60 text-[9px] font-bold uppercase transition-colors cursor-pointer"
+                  className="floating-bar-btn-inactive h-5 px-1.5 rounded-[2px] border border-btn-border border-b-btn-border-b border-r-btn-border-r bg-btn-bg text-text-primary/85 hover:text-btn-hover-text hover:bg-btn-hover-bg hover:border-t-btn-hover-border-t text-[9px] font-bold uppercase transition-colors cursor-pointer"
                   title={t("Show Top Header (keep current Bank/Search state)", "最上段ヘッダーのみ表示（下のバー状態は維持）")}
                 >
                   HEADER
@@ -7943,8 +7943,8 @@ Images imported: ${importedImages}`);
                   className={cn(
                     "h-5 px-1.5 rounded-[2px] border text-[9px] font-bold uppercase transition-colors cursor-pointer",
                     isDataBankBarVisible
-                      ? "border-accent bg-accent/20 text-accent"
-                      : "border-panel-border bg-root-bg/60 text-text-muted hover:text-text-primary hover:border-accent/60"
+                      ? "bg-btn-active-bg border-btn-active-border border-b-btn-active-border-b border-r-btn-active-border-r text-btn-active-text shadow-xs"
+                      : "floating-bar-btn-inactive border-btn-border border-b-btn-border-b border-r-btn-border-r bg-btn-bg text-text-primary/85 hover:text-btn-hover-text hover:bg-btn-hover-bg hover:border-t-btn-hover-border-t"
                   )}
                   title={t("Toggle Data Bank & Breadcrumb bar", "04 DATA BANKS・パンくずバーの表示/非表示")}
                 >
@@ -7956,8 +7956,8 @@ Images imported: ${importedImages}`);
                   className={cn(
                     "h-5 px-1.5 rounded-[2px] border text-[9px] font-bold uppercase transition-colors cursor-pointer",
                     isSearchBarVisible
-                      ? "border-accent bg-accent/20 text-accent"
-                      : "border-panel-border bg-root-bg/60 text-text-muted hover:text-text-primary hover:border-accent/60"
+                      ? "bg-btn-active-bg border-btn-active-border border-b-btn-active-border-b border-r-btn-active-border-r text-btn-active-text shadow-xs"
+                      : "floating-bar-btn-inactive border-btn-border border-b-btn-border-b border-r-btn-border-r bg-btn-bg text-text-primary/85 hover:text-btn-hover-text hover:bg-btn-hover-bg hover:border-t-btn-hover-border-t"
                   )}
                   title={t("Toggle Search & Size Filter bar", "検索・サイズ抽出バーの表示/非表示")}
                 >
@@ -7969,8 +7969,8 @@ Images imported: ${importedImages}`);
                   className={cn(
                     "h-5 px-1.5 rounded-[2px] border text-[9px] font-bold uppercase transition-colors cursor-pointer",
                     sidebarVisible
-                      ? "border-accent bg-accent/20 text-accent"
-                      : "border-panel-border bg-root-bg/60 text-text-muted hover:text-text-primary hover:border-accent/60"
+                      ? "bg-btn-active-bg border-btn-active-border border-b-btn-active-border-b border-r-btn-active-border-r text-btn-active-text shadow-xs"
+                      : "floating-bar-btn-inactive border-btn-border border-b-btn-border-b border-r-btn-border-r bg-btn-bg text-text-primary/85 hover:text-btn-hover-text hover:bg-btn-hover-bg hover:border-t-btn-hover-border-t"
                   )}
                   title={t("Toggle Sidebar", "サイドバーの表示/非表示")}
                 >
@@ -7982,8 +7982,8 @@ Images imported: ${importedImages}`);
                   className={cn(
                     "h-5 px-1.5 rounded-[2px] border text-[9px] font-bold uppercase transition-colors cursor-pointer",
                     !isFramelessMode
-                      ? "border-accent bg-accent/20 text-accent"
-                      : "border-panel-border bg-root-bg/60 text-text-muted hover:text-text-primary hover:border-accent/60"
+                      ? "bg-btn-active-bg border-btn-active-border border-b-btn-active-border-b border-r-btn-active-border-r text-btn-active-text shadow-xs"
+                      : "floating-bar-btn-inactive border-btn-border border-b-btn-border-b border-r-btn-border-r bg-btn-bg text-text-primary/85 hover:text-btn-hover-text hover:bg-btn-hover-bg hover:border-t-btn-hover-border-t"
                   )}
                   title={t("Show outer & image frames (OFF = Frameless)", "外枠・画像の枠線を表示（OFFで枠なし表示）")}
                 >
@@ -7991,11 +7991,11 @@ Images imported: ${importedImages}`);
                 </button>
               </div>
 
-              <div className="w-px h-3.5 bg-panel-border shrink-0" />
+              <div className="floating-bar-divider w-px h-3.5 bg-btn-border shrink-0" />
 
               {/* 3. クイック画像サイズ調整スライダー (SIZE) */}
               <div className="flex items-center gap-1.5 px-1 shrink-0" title={t("Adjust thumbnail size", "一覧の画像サイズを調整")}>
-                <span className="text-[9px] uppercase text-text-muted font-bold">SIZE</span>
+                <span className="text-[9px] uppercase text-text-primary/85 font-bold">SIZE</span>
                 <div className="w-20 flex items-center">
                   <input
                     type="range"
@@ -8053,26 +8053,26 @@ Images imported: ${importedImages}`);
                     }}
                   />
                 </div>
-                <span className="text-[9px] text-text-primary w-10 text-right tabular-nums">
+                <span className="text-[9px] font-bold text-text-primary w-10 text-right tabular-nums">
                   {displayedScalePx}px
                 </span>
               </div>
 
-              <div className="w-px h-3.5 bg-panel-border shrink-0" />
+              <div className="floating-bar-divider w-px h-3.5 bg-btn-border shrink-0" />
 
               {/* 4. コンパクト全画面切替ボタン */}
               <button
                 type="button"
                 onClick={toggleAppFullscreen}
                 className={cn(
-                  "h-5 w-5 rounded-[2px] border flex items-center justify-center transition-colors cursor-pointer shrink-0",
+                  "h-5 w-6 rounded-[2px] border flex items-center justify-center transition-colors cursor-pointer shrink-0",
                   isAppFullscreen
-                    ? "border-accent bg-accent/20 text-accent"
-                    : "border-panel-border bg-root-bg/60 text-text-muted hover:text-text-primary hover:border-accent/60"
+                    ? "bg-btn-active-bg border-btn-active-border border-b-btn-active-border-b border-r-btn-active-border-r text-btn-active-text shadow-xs"
+                    : "floating-bar-btn-inactive border-btn-border border-b-btn-border-b border-r-btn-border-r bg-btn-bg text-text-primary/90 hover:text-btn-hover-text hover:bg-btn-hover-bg hover:border-t-btn-hover-border-t"
                 )}
                 title={t("Toggle Fullscreen [F / Numpad / / F11]", "フルスクリーン切替 [F / テンキー / / F11]")}
               >
-                {isAppFullscreen ? <Minimize size={11} /> : <Maximize size={11} />}
+                {isAppFullscreen ? <Minimize size={13} strokeWidth={2.2} /> : <Maximize size={13} strokeWidth={2.2} />}
               </button>
             </>
           )}
@@ -8081,14 +8081,14 @@ Images imported: ${importedImages}`);
           <button
             type="button"
             onClick={() => setIsFloatingUiExpanded((prev) => !prev)}
-            className="h-5 w-5 rounded-[2px] flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer shrink-0"
+            className="floating-bar-btn-inactive h-5 w-5 rounded-[2px] border border-btn-border border-b-btn-border-b border-r-btn-border-r bg-btn-bg text-text-primary/90 hover:text-btn-hover-text hover:bg-btn-hover-bg hover:border-t-btn-hover-border-t flex items-center justify-center transition-colors cursor-pointer shrink-0"
             title={
               isFloatingUiExpanded
                 ? t("Minimize floating controls", "フローティング操作を最小化")
                 : t("Expand UI & Size controls", "UI個別切替・サイズ調整を展開")
             }
           >
-            {isFloatingUiExpanded ? <ChevronRight size={12} /> : <ChevronLeft size={12} />}
+            {isFloatingUiExpanded ? <ChevronRight size={13} strokeWidth={2.2} /> : <ChevronLeft size={13} strokeWidth={2.2} />}
           </button>
         </motion.div>
       )}
@@ -8501,7 +8501,7 @@ Images imported: ${importedImages}`);
                   type="button"
                   onClick={hideAllUi}
                   className={cn(
-                    "h-full px-2 flex items-center justify-center transition-colors cursor-pointer select-none",
+                    "h-full px-3 flex items-center justify-center gap-1.5 font-mono transition-colors cursor-pointer select-none",
                     !isHeaderVisible || !sidebarVisible || !isDataBankBarVisible || !isSearchBarVisible || isFramelessMode
                       ? "text-accent bg-accent/15 hover:bg-accent/25"
                       : "text-btn-text hover:text-btn-hover-text hover:bg-btn-hover-bg"
@@ -8511,19 +8511,20 @@ Images imported: ${importedImages}`);
                     "クリーン表示: 全UIを一括非表示 [U / テンキー *]"
                   )}
                 >
-                  <EyeOff size={16} />
+                  <EyeOff size={15} strokeWidth={2.1} className="shrink-0" />
+                  <span className="text-[11px] font-bold tracking-wider uppercase leading-none">UI</span>
                 </button>
-                <div className="w-px h-4 bg-panel-border shrink-0" />
+                <div className="w-px h-4 bg-btn-border shrink-0" />
                 <button
                   type="button"
                   onClick={() => setIsUiMenuOpen((prev) => !prev)}
                   className={cn(
-                    "w-4 h-full flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer shrink-0 select-none",
+                    "w-5 h-full flex items-center justify-center text-btn-text hover:text-btn-hover-text hover:bg-btn-hover-bg transition-colors cursor-pointer shrink-0 select-none",
                     isUiMenuOpen && "text-accent bg-accent/10"
                   )}
                   title={t("UI Visibility Controls (Data Bank / Search / Sidebar)", "UI表示コントロール（Data Bank・検索・サイドバー個別の表示切替）")}
                 >
-                  {isUiMenuOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+                  {isUiMenuOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                 </button>
               </div>
 

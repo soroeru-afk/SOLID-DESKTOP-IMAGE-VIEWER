@@ -1270,5 +1270,125 @@ input[type=range]:focus::-webkit-slider-thumb {
   background-color: #dcdcdc !important;
 }
 
+/* ==========================================================================
+   10. EXTENDED FLOATING SHOW UI CONTROL BAR (.floating-ui-bar)
+   ========================================================================== */
+.floating-ui-bar input[type="range"]::-webkit-slider-runnable-track {
+  background: var(--color-root-bg);
+  border: 1px solid var(--color-btn-border);
+  height: 6px;
+}
+
+.floating-ui-bar input[type="range"]::-webkit-slider-thumb {
+  border: 1px solid var(--color-btn-border);
+  border-top-color: var(--color-btn-active-bg);
+  border-left-color: var(--color-btn-active-bg);
+  background: var(--color-text-primary);
+  height: 16px;
+  width: 11px;
+  margin-top: -6px;
+}
+
+:root[data-theme="BLACK"] .floating-ui-bar {
+  background-color: rgba(17, 19, 23, 0.96) !important;
+  border-color: #3f4654 !important;
+}
+
+:root[data-theme="BLACK"] .floating-ui-bar .floating-bar-divider {
+  background-color: #3a414f !important;
+}
+
+:root[data-theme="BLACK"] .floating-ui-bar .floating-bar-btn-inactive {
+  background-color: #1e222a !important;
+  border-color: #3a414f !important;
+  border-bottom-color: #0b0d10 !important;
+  border-right-color: #12151a !important;
+  color: #e6e9ef !important;
+}
+
+:root[data-theme="BLACK"] .floating-ui-bar .floating-bar-btn-inactive:hover {
+  background-color: #282d38 !important;
+  border-color: #5a6478 !important;
+  color: #ffffff !important;
+}
+
+:root[data-theme="BLACK"] .floating-ui-bar input[type="range"]::-webkit-slider-runnable-track {
+  background: #0b0c0d !important;
+  border-color: #3f4654 !important;
+}
+
+:root[data-theme="TRUE_BLACK"] .floating-ui-bar {
+  background-color: rgba(10, 10, 10, 0.96) !important;
+  border-color: #525252 !important;
+}
+
+:root[data-theme="TRUE_BLACK"] .floating-ui-bar .floating-bar-divider {
+  background-color: #454545 !important;
+}
+
+:root[data-theme="TRUE_BLACK"] .floating-ui-bar .floating-bar-btn-inactive {
+  background-color: #1a1a1a !important;
+  border-color: #454545 !important;
+  border-bottom-color: #000000 !important;
+  border-right-color: #0a0a0a !important;
+  color: #f0f0f0 !important;
+}
+
+:root[data-theme="TRUE_BLACK"] .floating-ui-bar .floating-bar-btn-inactive:hover {
+  background-color: #262626 !important;
+  border-color: #737373 !important;
+  color: #ffffff !important;
+}
+
+:root[data-theme="TRUE_BLACK"] .floating-ui-bar input[type="range"]::-webkit-slider-runnable-track {
+  background: #000000 !important;
+  border-color: #525252 !important;
+}
+
+:root[data-theme="MOCHA"] .floating-ui-bar {
+  background-color: rgba(46, 35, 27, 0.96) !important;
+  border-color: #6e5645 !important;
+}
+
+:root[data-theme="MOCHA"] .floating-ui-bar .floating-bar-divider {
+  background-color: #6e5645 !important;
+}
+
+:root[data-theme="MOCHA"] .floating-ui-bar .floating-bar-btn-inactive {
+  background-color: #47382d !important;
+  border-color: #6e5645 !important;
+  border-bottom-color: #241c15 !important;
+  border-right-color: #2e241c !important;
+  color: #fdf5eb !important;
+}
+
+:root[data-theme="MOCHA"] .floating-ui-bar .floating-bar-btn-inactive:hover {
+  background-color: #574538 !important;
+  border-color: #91735d !important;
+  color: #ffffff !important;
+}
+
+:root[data-theme="MOCHA"] .floating-ui-bar input[type="range"]::-webkit-slider-runnable-track {
+  background: #241b14 !important;
+  border-color: #6e5645 !important;
+}
+
+:root[data-theme="LIGHT"] .floating-ui-bar {
+  border-color: #94a3b8 !important;
+}
+
+:root[data-theme="LIGHT"] .floating-ui-bar .floating-bar-btn-inactive {
+  border-color: #cbd5e1 !important;
+  border-bottom-color: #94a3b8 !important;
+  border-right-color: #94a3b8 !important;
+}
+
+:root[data-theme="RED"] .floating-ui-bar,
+:root[data-theme="BROWN"] .floating-ui-bar,
+:root[data-theme="PINK"] .floating-ui-bar,
+:root[data-theme="OLIVE"] .floating-ui-bar {
+  border-color: var(--color-btn-hover-border-t) !important;
+}
+
 
 
