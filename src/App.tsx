@@ -585,9 +585,9 @@ export default function App() {
     free: 350,
   });
   const [gaps, setGaps] = useState<Record<string, number>>({
-    "grid-sq": 24,
-    "grid-ma": 24,
-    "grid-un": 24,
+    "grid-sq": 0,
+    "grid-ma": 0,
+    "grid-un": 0,
     list: 0,
     free: 0,
   });
@@ -615,7 +615,7 @@ export default function App() {
       viewMode: (localStorage.getItem("app_viewMode") as ViewMode) || "grid-sq",
       orientationFilter: "all",
       scales: { "grid-sq": 140, "grid-ma": 140, "grid-un": 140, list: 140, free: 350 },
-      gaps: { "grid-sq": 24, "grid-ma": 24, "grid-un": 24, list: 0, free: 0 },
+      gaps: { "grid-sq": 0, "grid-ma": 0, "grid-un": 0, list: 0, free: 0 },
       sortField: "name",
       searchQuery: "",
       scrollTop: 0,
@@ -820,14 +820,14 @@ export default function App() {
       if (savedGaps) {
         const parsedGaps = JSON.parse(savedGaps);
         if (parsedGaps["grid-un"] === undefined) {
-          parsedGaps["grid-un"] = parsedGaps["grid-sq"] ?? 24;
+          parsedGaps["grid-un"] = parsedGaps["grid-sq"] ?? 0;
         }
         setGaps(parsedGaps);
       } else {
         setGaps({
-          "grid-sq": 24,
-          "grid-ma": 24,
-          "grid-un": 24,
+          "grid-sq": 0,
+          "grid-ma": 0,
+          "grid-un": 0,
           list: 0,
           free: 0,
         });
@@ -909,7 +909,6 @@ export default function App() {
     else if (theme === "WHITE") color = "#ffffff";
     else if (theme === "LIGHT") color = "#e2e8f0";
     else if (theme === "LIGHT_GRAY") color = "#e3e3e3";
-    else if (theme === "COOL_GRAY") color = "#bfc9d6";
     else if (theme === "GRAY") color = "#c7c7c7";
     else if (theme === "PAPER") color = "#F2EFE6";
     else if (theme === "RED") color = "#0d0404";
@@ -955,7 +954,7 @@ export default function App() {
 
   const scaleKey = orientationFilter === "all" ? viewMode : `${viewMode}-${orientationFilter}`;
   const itemScale = scales[scaleKey] ?? scales[viewMode] ?? (viewMode === "free" ? 350 : 140);
-  const gridGap = gaps[scaleKey] ?? gaps[viewMode] ?? 24;
+  const gridGap = gaps[scaleKey] ?? gaps[viewMode] ?? 0;
 
   const [selectedImage, setSelectedImage] = useState<LoadedImage | null>(null);
   const selectedImageRef = useRef<LoadedImage | null>(null);
@@ -1953,6 +1952,7 @@ export default function App() {
   const [isDataBankBarVisible, setIsDataBankBarVisible] = useState(true);
   const [isSearchBarVisible, setIsSearchBarVisible] = useState(true);
   const [isFloatingUiExpanded, setIsFloatingUiExpanded] = useState(true);
+  const [isFramelessMode, setIsFramelessMode] = useState(false);
   const [language, setLanguage] = useState<"EN" | "JP">("EN");
 
   const isHeaderVisibleRef = useRef(isHeaderVisible);
@@ -1974,6 +1974,7 @@ export default function App() {
     setSidebarVisible(true);
     setIsDataBankBarVisible(true);
     setIsSearchBarVisible(true);
+    setIsFramelessMode(false);
     showNotification(t("STANDARD VIEW: ALL UI RESTORED", "標準表示: すべてのUIを復元"));
   }, [t]);
 
@@ -1982,7 +1983,8 @@ export default function App() {
     setSidebarVisible(false);
     setIsDataBankBarVisible(false);
     setIsSearchBarVisible(false);
-    showNotification(t("CLEAN VIEW: ALL UI HIDDEN", "クリーン表示: 全UIを一括非表示"));
+    setIsFramelessMode(true);
+    showNotification(t("CLEAN VIEW: ALL UI & FRAMES HIDDEN", "クリーン表示: 全UI・外枠を一括非表示"));
   }, [t]);
 
   const toggleCleanView = React.useCallback(() => {
@@ -3472,7 +3474,8 @@ function createPRNG(seed: number) {
     (activeDatasetId !== null || isCategoryImagesView || isScopeExtractView);
 
   // 一覧表示（SQUARE / UNIFORM / MASONRY）で最大サイズ時も「最低2列」を維持するための上限計算
-  const availableGridWidth = Math.max(300, containerWidth - 54);
+  // （枠あり: p-4(32px) + スクロールバー余裕(22px) = 54px、枠なし: p-0(0px) + スクロールバー余裕(22px) = 22px）
+  const availableGridWidth = Math.max(300, containerWidth - (isFramelessMode ? 22 : 54));
   const twoColMaxScale =
     containerWidth >= 520
       ? Math.max(60, Math.floor((availableGridWidth - gridGap) / 2))
@@ -7382,11 +7385,13 @@ Images imported: ${importedImages}`);
       className={cn(
         "cursor-pointer overflow-hidden min-w-0 min-h-0 relative transition-colors rounded-none group",
         isSelectionMode && sortField === "custom" && (viewMode === "grid-sq" || viewMode === "grid-un" || viewMode === "list") && "image-sort-handle cursor-grab active:cursor-grabbing",
-        viewMode === "free" ? "bg-transparent border-none" : "bg-panel-bg border",
+        viewMode === "free" || isFramelessMode ? "bg-transparent border-none" : "bg-panel-bg border",
         isSelected || isMultiSelected
           ? "border-2 border-accent ring-2 ring-accent/60 ring-offset-1 ring-offset-panel-bg shadow-[0_0_18px_var(--color-accent-glow)] z-10 scale-[1.01]"
           : viewMode === "free"
           ? "border-none shadow-2xl z-0"
+          : isFramelessMode
+          ? "border-none z-0"
           : "border border-panel-border hover:border-text-secondary z-0",
         viewMode === "grid-ma" && "w-full",
         viewMode === "grid-sq" &&
@@ -7875,7 +7880,7 @@ Images imported: ${importedImages}`);
     <div
       className={cn(
         "h-screen w-screen flex flex-col box-border overflow-hidden select-none",
-        isHeaderVisible ? "p-4" : "p-2"
+        isFramelessMode ? "p-0" : isHeaderVisible ? "p-4" : "p-2"
       )}
     >
       
@@ -7971,6 +7976,19 @@ Images imported: ${importedImages}`);
                 >
                   SIDE
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setIsFramelessMode((prev) => !prev)}
+                  className={cn(
+                    "h-5 px-1.5 rounded-[2px] border text-[9px] font-bold uppercase transition-colors cursor-pointer",
+                    !isFramelessMode
+                      ? "border-accent bg-accent/20 text-accent"
+                      : "border-panel-border bg-root-bg/60 text-text-muted hover:text-text-primary hover:border-accent/60"
+                  )}
+                  title={t("Show outer & image frames (OFF = Frameless)", "外枠・画像の枠線を表示（OFFで枠なし表示）")}
+                >
+                  {t("FRAME", "枠あり")}
+                </button>
               </div>
 
               <div className="w-px h-3.5 bg-panel-border shrink-0" />
@@ -8039,10 +8057,27 @@ Images imported: ${importedImages}`);
                   {displayedScalePx}px
                 </span>
               </div>
+
+              <div className="w-px h-3.5 bg-panel-border shrink-0" />
+
+              {/* 4. コンパクト全画面切替ボタン */}
+              <button
+                type="button"
+                onClick={toggleAppFullscreen}
+                className={cn(
+                  "h-5 w-5 rounded-[2px] border flex items-center justify-center transition-colors cursor-pointer shrink-0",
+                  isAppFullscreen
+                    ? "border-accent bg-accent/20 text-accent"
+                    : "border-panel-border bg-root-bg/60 text-text-muted hover:text-text-primary hover:border-accent/60"
+                )}
+                title={t("Toggle Fullscreen [F / Numpad / / F11]", "フルスクリーン切替 [F / テンキー / / F11]")}
+              >
+                {isAppFullscreen ? <Minimize size={11} /> : <Maximize size={11} />}
+              </button>
             </>
           )}
 
-          {/* 4. 拡張バーの折りたたみトグル */}
+          {/* 5. 拡張バーの折りたたみトグル */}
           <button
             type="button"
             onClick={() => setIsFloatingUiExpanded((prev) => !prev)}
@@ -8061,7 +8096,9 @@ Images imported: ${importedImages}`);
       {/* Top Header */}
       <header className={cn(
         "flex justify-between items-center shrink-0 transition-all duration-300",
-        isHeaderVisible ? "h-10 opacity-100 mb-4" : "h-0 opacity-0 overflow-hidden pointer-events-none mb-0"
+        isHeaderVisible
+          ? cn("h-10 opacity-100", isFramelessMode ? "px-4 pt-3 pb-3 box-content mb-0" : "mb-4")
+          : "h-0 opacity-0 overflow-hidden pointer-events-none mb-0"
       )}>
         <div className="flex items-start gap-3">
           <div
@@ -8084,7 +8121,7 @@ Images imported: ${importedImages}`);
           </div>
         </div>
 
-        <div className="flex items-center gap-4 h-full mr-4">
+        <div className="flex items-center gap-4 h-full">
           <div className="flex items-center gap-2 h-full">
             <span className="text-[10px] uppercase font-mono tracking-widest text-text-muted">SIZE:</span>
             <div className="w-40 flex items-center">
@@ -8450,25 +8487,12 @@ Images imported: ${importedImages}`);
               )}
             </SolidButton>
 
-            {/* FULLSCREEN BUTTON */}
-            <SolidButton
-              onClick={toggleAppFullscreen}
-              className="px-2"
-              title="TOGGLE FULLSCREEN (F / テンキー / / F11)"
-            >
-              {isAppFullscreen ? (
-                <Minimize size={16} />
-              ) : (
-                <Maximize size={16} />
-              )}
-            </SolidButton>
-
             {/* CLEAN VIEW / UI LAYERS SPLIT BUTTON */}
             <div className="relative flex items-center" ref={uiMenuRef}>
               <div
                 className={cn(
                   "inline-flex items-center h-[34px] border border-btn-border border-b-btn-border-b border-r-btn-border-r bg-btn-bg shadow-[0_2px_4px_rgba(0,0,0,0.2)] transition-all shrink-0",
-                  (!isHeaderVisible || !sidebarVisible || !isDataBankBarVisible || !isSearchBarVisible) &&
+                  (!isHeaderVisible || !sidebarVisible || !isDataBankBarVisible || !isSearchBarVisible || isFramelessMode) &&
                     "border-accent/70 ring-1 ring-accent/25",
                   isUiMenuOpen && "border-accent ring-1 ring-accent/30"
                 )}
@@ -8478,7 +8502,7 @@ Images imported: ${importedImages}`);
                   onClick={hideAllUi}
                   className={cn(
                     "h-full px-2 flex items-center justify-center transition-colors cursor-pointer select-none",
-                    !isHeaderVisible || !sidebarVisible || !isDataBankBarVisible || !isSearchBarVisible
+                    !isHeaderVisible || !sidebarVisible || !isDataBankBarVisible || !isSearchBarVisible || isFramelessMode
                       ? "text-accent bg-accent/15 hover:bg-accent/25"
                       : "text-btn-text hover:text-btn-hover-text hover:bg-btn-hover-bg"
                   )}
@@ -8540,6 +8564,12 @@ Images imported: ${importedImages}`);
                         label: t("SIDEBAR", "サイドバー"),
                         active: sidebarVisible,
                         toggle: () => setSidebarVisible((p) => !p),
+                      },
+                      {
+                        key: "frame",
+                        label: t("FRAME (BORDERS)", "枠あり表示（外枠・画像枠線）"),
+                        active: !isFramelessMode,
+                        toggle: () => setIsFramelessMode((p) => !p),
                       },
                     ].map((item) => (
                       <button
@@ -8615,12 +8645,18 @@ Images imported: ${importedImages}`);
                 <PanelRight size={16} />
               )}
             </SolidButton>
+
+            {/* FULLSCREEN BUTTON (FAR RIGHT EDGE) */}
             <SolidButton
-              onClick={() => window.open(window.location.href, '_blank')}
-              className="px-2 ml-2"
-              title="OPEN IN NEW TAB"
+              onClick={toggleAppFullscreen}
+              className="px-2"
+              title="TOGGLE FULLSCREEN (F / テンキー / / F11)"
             >
-              <ExternalLink size={16} />
+              {isAppFullscreen ? (
+                <Minimize size={16} />
+              ) : (
+                <Maximize size={16} />
+              )}
             </SolidButton>
           </div>
         </div>
@@ -10967,9 +11003,12 @@ Images imported: ${importedImages}`);
           <div
             onClick={() => setSidebarVisible((v) => !v)}
             className={cn(
-              "absolute top-1/2 -translate-y-1/2 z-50 flex items-center justify-center cursor-pointer transition-all duration-300 opacity-50 hover:opacity-100",
-              "w-4 h-16 bg-panel-border/80 backdrop-blur-sm text-text-muted hover:text-text-primary rounded-full",
-              sidebarPosition === "left" ? "-left-2" : "-right-2",
+              "absolute top-1/2 -translate-y-1/2 z-50 flex items-center justify-center cursor-pointer transition-all duration-300",
+              "w-4 h-16 bg-panel-border/80 backdrop-blur-sm text-text-muted hover:text-text-primary",
+              isFramelessMode ? "opacity-25 hover:opacity-100" : "opacity-50 hover:opacity-100",
+              isFramelessMode
+                ? (sidebarPosition === "left" ? "left-0 rounded-r-full" : "right-0 rounded-l-full")
+                : cn("rounded-full", sidebarPosition === "left" ? "-left-2" : "-right-2"),
             )}
           >
             {sidebarPosition === "left" ? (
@@ -10986,7 +11025,10 @@ Images imported: ${importedImages}`);
           </div>
 
           <Panel
-            className="main-content-panel flex-1 relative overflow-hidden"
+            className={cn(
+              "main-content-panel flex-1 relative overflow-hidden",
+              isFramelessMode && "!border-0"
+            )}
             title={(isDataBankBarVisible || isSelectionMode) ? <span>{t("04 DATA BANKS", "04 データバンク")}</span> : undefined}
             headerRight={
               !(isDataBankBarVisible || isSelectionMode) ? undefined : isSelectionMode ? (
@@ -12149,7 +12191,8 @@ Images imported: ${importedImages}`);
                   }}
                   onDragStart={(e) => e.preventDefault()}
                   className={cn(
-                    "w-full h-full absolute inset-0 p-4 select-none touch-pan-x isolate z-0",
+                    "w-full h-full absolute inset-0 select-none touch-pan-x isolate z-0",
+                    isFramelessMode ? "p-0" : "p-4",
                     (viewMode === "grid-sq" ||
                       viewMode === "grid-ma" ||
                       viewMode === "grid-un" ||
@@ -16143,12 +16186,22 @@ Images imported: ${importedImages}`);
 
       <footer
         className={cn(
-          "flex justify-between text-[10px] font-mono text-text-muted uppercase tracking-widest shrink-0 transition-all duration-300",
+          "flex justify-between items-center text-[10px] font-mono text-text-muted uppercase tracking-widest shrink-0 transition-all duration-300",
           isHeaderVisible ? "mt-4 opacity-100" : "h-0 opacity-0 overflow-hidden pointer-events-none mt-0"
         )}
       >
         <span>SYSTEM_READY_</span>
-        <span>ENGINE IDLE</span>
+        <div className="flex items-center gap-2">
+          <span>ENGINE IDLE</span>
+          <button
+            type="button"
+            onClick={() => window.open(window.location.href, "_blank")}
+            className="p-0.5 text-text-muted hover:text-accent transition-colors cursor-pointer flex items-center justify-center"
+            title={t("Open in New Tab", "新しいタブで開く")}
+          >
+            <ExternalLink size={12} />
+          </button>
+        </div>
       </footer>
     </div>
   );
