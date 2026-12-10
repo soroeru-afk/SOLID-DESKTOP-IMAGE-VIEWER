@@ -51,6 +51,7 @@ interface PromptInspectorModalProps {
 type CopyTarget = "positive" | "negative" | "all" | "raw" | null;
 
 const WHITEBOARD_STORAGE_KEY = "promptInspectorWhiteboardMode";
+const MODAL_SIZE_STORAGE_KEY = "promptInspectorModalSize";
 
 interface PromptHistoryEntry {
   pos: string;
@@ -186,8 +187,40 @@ export const PromptInspectorModal: React.FC<PromptInspectorModalProps> = ({
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isSidebarHidden, setIsSidebarHidden] = useState(false);
 
-  // Custom resized dimensions (null = default 980x650)
-  const [modalSize, setModalSize] = useState<{ width: number; height: number } | null>(null);
+  // Custom resized dimensions (null = default 980x650, persisted across images & sessions)
+  const [modalSize, setModalSize] = useState<{ width: number; height: number } | null>(() => {
+    try {
+      const saved = localStorage.getItem(MODAL_SIZE_STORAGE_KEY);
+      if (!saved) return null;
+      const parsedSize = JSON.parse(saved);
+      if (
+        parsedSize &&
+        typeof parsedSize.width === "number" &&
+        typeof parsedSize.height === "number" &&
+        Number.isFinite(parsedSize.width) &&
+        Number.isFinite(parsedSize.height) &&
+        parsedSize.width >= 320 &&
+        parsedSize.height >= 240
+      ) {
+        return { width: Math.round(parsedSize.width), height: Math.round(parsedSize.height) };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  });
+
+  useEffect(() => {
+    try {
+      if (modalSize) {
+        localStorage.setItem(MODAL_SIZE_STORAGE_KEY, JSON.stringify(modalSize));
+      } else {
+        localStorage.removeItem(MODAL_SIZE_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [modalSize]);
 
   // Editable/formattable prompt values (synced from parsed metadata per image)
   const [posValue, setPosValue] = useState("");
@@ -416,20 +449,32 @@ export const PromptInspectorModal: React.FC<PromptInspectorModalProps> = ({
     };
   }, [portraitMode, clampOffset]);
 
-  // Reset position, size, sidebar & collapse state when modal closes/opens, and anchor top edge on collapse/expand
+  // Reset position, sidebar & collapse state when modal closes/opens (preserve resized size), and anchor top edge on collapse/expand
   useLayoutEffect(() => {
     if (!isOpen) {
       wasOpenRef.current = false;
       prevBoxRef.current = null;
       setIsCollapsed((c) => (c ? false : c));
       setIsSidebarHidden((s) => (s ? false : s));
-      setModalSize((sz) => (sz !== null ? null : sz));
       setDragOffset((d) => (d.x === 0 && d.y === 0 ? d : { x: 0, y: 0 }));
       return;
     }
 
     if (!wasOpenRef.current) {
       wasOpenRef.current = true;
+      const wrapper = wrapperRef.current;
+      if (wrapper) {
+        const margin = 24;
+        const maxW = Math.max(320, wrapper.clientWidth - margin);
+        const maxH = Math.max(240, wrapper.clientHeight - margin);
+        setModalSize((prev) => {
+          if (!prev) return prev;
+          const nw = Math.min(prev.width, maxW);
+          const nh = Math.min(prev.height, maxH);
+          if (nw === prev.width && nh === prev.height) return prev;
+          return { width: nw, height: nh };
+        });
+      }
       const modal = modalRef.current;
       if (modal) {
         prevBoxRef.current = { h: modal.offsetHeight, collapsed: isCollapsed };
