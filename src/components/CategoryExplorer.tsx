@@ -33,6 +33,8 @@ import {
   ArrowUp,
   ArrowDown,
   ArrowUpDown,
+  ArrowDownAZ,
+  ArrowDownZA,
   List,
   Bookmark,
 } from "lucide-react";
@@ -606,6 +608,85 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
       if (onBatchReorderDatasets) {
         const updates = list.map((d, idx) => ({ id: d.id, orderIndex: idx }));
         await onBatchReorderDatasets(updates);
+      }
+    }
+  };
+
+  const canBulkSort =
+    totalSelected > 0
+      ? currentSubcategories.filter((c) => selectedCategoryIds.has(c.id)).length >= 2 ||
+        currentDatasets.filter((d) => selectedDatasetIds.has(d.id)).length >= 2
+      : currentSubcategories.length >= 2 || currentDatasets.length >= 2;
+
+  const handleSortByName = async (direction: "asc" | "desc") => {
+    const compareNames = (a: string, b: string) => {
+      const cmp = a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+      return direction === "asc" ? cmp : -cmp;
+    };
+
+    const hasSelected = totalSelected > 0;
+    const targetCatIds = hasSelected
+      ? new Set(currentSubcategories.filter((c) => selectedCategoryIds.has(c.id)).map((c) => c.id))
+      : new Set(currentSubcategories.map((c) => c.id));
+    const targetDsIds = hasSelected
+      ? new Set(currentDatasets.filter((d) => selectedDatasetIds.has(d.id)).map((d) => d.id))
+      : new Set(currentDatasets.map((d) => d.id));
+
+    // 1. Sort Categories among target items
+    if (targetCatIds.size > 1) {
+      const list = [...currentSubcategories];
+      const indices: number[] = [];
+      const itemsToSort: CategoryRecord[] = [];
+
+      list.forEach((c, idx) => {
+        if (targetCatIds.has(c.id)) {
+          indices.push(idx);
+          itemsToSort.push(c);
+        }
+      });
+
+      itemsToSort.sort((a, b) => compareNames(a.name, b.name));
+      indices.forEach((listIdx, i) => {
+        list[listIdx] = itemsToSort[i];
+      });
+
+      if (onBatchReorderCategories) {
+        const updates = list.map((c, idx) => ({ id: c.id, orderIndex: idx }));
+        await onBatchReorderCategories(updates);
+      } else if (onReorderCategories) {
+        for (let i = 0; i < list.length; i++) {
+          const prevItem = i > 0 ? list[i - 1] : null;
+          onReorderCategories(list[i].id, prevItem ? prevItem.id : null, activeCategoryId);
+        }
+      }
+    }
+
+    // 2. Sort Datasets among target items
+    if (targetDsIds.size > 1) {
+      const list = [...currentDatasets];
+      const indices: number[] = [];
+      const itemsToSort: DatasetRecord[] = [];
+
+      list.forEach((d, idx) => {
+        if (targetDsIds.has(d.id)) {
+          indices.push(idx);
+          itemsToSort.push(d);
+        }
+      });
+
+      itemsToSort.sort((a, b) => compareNames(a.name, b.name));
+      indices.forEach((listIdx, i) => {
+        list[listIdx] = itemsToSort[i];
+      });
+
+      if (onBatchReorderDatasets) {
+        const updates = list.map((d, idx) => ({ id: d.id, orderIndex: idx }));
+        await onBatchReorderDatasets(updates);
+      } else if (onReorderDatasets) {
+        for (let i = 0; i < list.length; i++) {
+          const prevItem = i > 0 ? list[i - 1] : null;
+          onReorderDatasets(list[i].id, prevItem ? prevItem.id : null, activeCategoryId);
+        }
       }
     }
   };
@@ -1237,8 +1318,8 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
               )}
             </div>
 
-            {/* Action Buttons: Move Up/Down, Rename, Move to... & DELETE */}
-            <div className="flex items-center gap-1.5">
+            {/* Action Buttons: Move Up/Down, Reverse, A-Z/Z-A Sort, Rename, Move to... & DELETE */}
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 disabled={totalSelected === 0}
@@ -1290,6 +1371,48 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
               >
                 <ArrowUpDown size={14} />
                 <span>{t("REVERSE", "反転")}</span>
+              </button>
+
+              {/* ALPHABETICAL ASC (A→Z) BUTTON */}
+              <button
+                type="button"
+                disabled={!canBulkSort}
+                onClick={() => handleSortByName("asc")}
+                className={cn(
+                  "explorer-action-btn flex items-center gap-1 px-2.5 py-1.5 rounded-xs font-bold border transition-all shadow-xs",
+                  canBulkSort
+                    ? "bg-panel-bg border-accent/60 text-accent hover:bg-accent/15 hover:border-accent cursor-pointer"
+                    : "bg-panel-bg/40 border-panel-border/40 text-text-muted opacity-40 cursor-not-allowed"
+                )}
+                title={
+                  totalSelected > 0
+                    ? t("Sort selected items alphabetically (A→Z)", "選択した項目を名前順（昇順 / A→Z）に並べ替え")
+                    : t("Sort all items in current folder alphabetically (A→Z)", "現在のフォルダー内の全項目を名前順（昇順 / A→Z）に並べ替え")
+                }
+              >
+                <ArrowDownAZ size={14} />
+                <span>{t("A→Z", "A→Z")}</span>
+              </button>
+
+              {/* ALPHABETICAL DESC (Z→A) BUTTON */}
+              <button
+                type="button"
+                disabled={!canBulkSort}
+                onClick={() => handleSortByName("desc")}
+                className={cn(
+                  "explorer-action-btn flex items-center gap-1 px-2.5 py-1.5 rounded-xs font-bold border transition-all shadow-xs",
+                  canBulkSort
+                    ? "bg-panel-bg border-accent/60 text-accent hover:bg-accent/15 hover:border-accent cursor-pointer"
+                    : "bg-panel-bg/40 border-panel-border/40 text-text-muted opacity-40 cursor-not-allowed"
+                )}
+                title={
+                  totalSelected > 0
+                    ? t("Sort selected items in reverse alphabetical order (Z→A)", "選択した項目を名前逆順（降順 / Z→A）に並べ替え")
+                    : t("Sort all items in current folder in reverse alphabetical order (Z→A)", "現在のフォルダー内の全項目を名前逆順（降順 / Z→A）に並べ替え")
+                }
+              >
+                <ArrowDownZA size={14} />
+                <span>{t("Z→A", "Z→A")}</span>
               </button>
 
               <button
