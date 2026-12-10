@@ -71,6 +71,7 @@ import {
   WifiOff,
   Undo,
   Crop,
+  FileText,
 } from "lucide-react";
 import {
   ImageRecord,
@@ -125,6 +126,7 @@ import { FolderIconComponent, FOLDER_ICON_OPTIONS } from "./components/FolderIco
 import { Panel, SolidButton } from "./components/ui";
 import { CategoryTree } from "./components/CategoryTree";
 import { CategoryExplorer } from "./components/CategoryExplorer";
+import { PromptInspectorModal } from "./components/modals";
 import { cn } from "./lib/utils";
 import { ReactSortable } from "react-sortablejs";
 
@@ -578,10 +580,10 @@ export default function App() {
     localStorage.setItem("app_sort_orders", JSON.stringify(sortOrders));
   }, [sortOrders]);
   const [scales, setScales] = useState<Record<string, number>>({
-    "grid-sq": 140,
-    "grid-ma": 140,
-    "grid-un": 140,
-    list: 140,
+    "grid-sq": 375,
+    "grid-ma": 375,
+    "grid-un": 375,
+    list: 375,
     free: 350,
   });
   const [gaps, setGaps] = useState<Record<string, number>>({
@@ -614,7 +616,7 @@ export default function App() {
       isCategoryImagesView: false,
       viewMode: (localStorage.getItem("app_viewMode") as ViewMode) || "grid-sq",
       orientationFilter: "all",
-      scales: { "grid-sq": 140, "grid-ma": 140, "grid-un": 140, list: 140, free: 350 },
+      scales: { "grid-sq": 375, "grid-ma": 375, "grid-un": 375, list: 375, free: 350 },
       gaps: { "grid-sq": 0, "grid-ma": 0, "grid-un": 0, list: 0, free: 0 },
       sortField: "name",
       searchQuery: "",
@@ -794,24 +796,24 @@ export default function App() {
             parsed.free = 350;
           }
           if (!parsed["grid-un"]) {
-            parsed["grid-un"] = parsed["grid-sq"] || 140;
+            parsed["grid-un"] = parsed["grid-sq"] || 375;
           }
           setScales(parsed);
         } catch {
           setScales({
-            "grid-sq": 140,
-            "grid-ma": 140,
-            "grid-un": 140,
-            list: 140,
+            "grid-sq": 375,
+            "grid-ma": 375,
+            "grid-un": 375,
+            list: 375,
             free: 350,
           });
         }
       } else {
         setScales({
-          "grid-sq": 140,
-          "grid-ma": 140,
-          "grid-un": 140,
-          list: 140,
+          "grid-sq": 375,
+          "grid-ma": 375,
+          "grid-un": 375,
+          list: 375,
           free: 350,
         });
       }
@@ -909,7 +911,6 @@ export default function App() {
     else if (theme === "WHITE") color = "#ffffff";
     else if (theme === "LIGHT") color = "#e2e8f0";
     else if (theme === "LIGHT_GRAY") color = "#e3e3e3";
-    else if (theme === "COOL_GRAY") color = "#bfc9d6";
     else if (theme === "GRAY") color = "#c7c7c7";
     else if (theme === "PAPER") color = "#F2EFE6";
     else if (theme === "RED") color = "#0d0404";
@@ -954,7 +955,7 @@ export default function App() {
   }, [randomSeed, activeDatasetId]);
 
   const scaleKey = orientationFilter === "all" ? viewMode : `${viewMode}-${orientationFilter}`;
-  const itemScale = scales[scaleKey] ?? scales[viewMode] ?? (viewMode === "free" ? 350 : 140);
+  const itemScale = scales[scaleKey] ?? scales[viewMode] ?? (viewMode === "free" ? 350 : 375);
   const gridGap = gaps[scaleKey] ?? gaps[viewMode] ?? 0;
 
   const [selectedImage, setSelectedImage] = useState<LoadedImage | null>(null);
@@ -972,6 +973,7 @@ export default function App() {
   const [isReadingDirectory, setIsReadingDirectory] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showFullscreenUI, setShowFullscreenUI] = useState(true);
+  const [isPromptModalOpen, setIsPromptModalOpen] = useState(false);
   const [fullscreenScale, setFullscreenScale] = useState(1);
   const [fullscreenRotation, setFullscreenRotation] = useState(0);
   const [fullscreenFlipX, setFullscreenFlipX] = useState(false);
@@ -3190,6 +3192,8 @@ export default function App() {
       if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
+    } else {
+      setIsPromptModalOpen(false);
     }
   }, [isFullscreen]);
 
@@ -4660,7 +4664,7 @@ function createPRNG(seed: number) {
       datasetName: currentDs?.name,
       categoryName: currentCat?.name,
       viewMode,
-      scale: scales[viewMode] || 140,
+      scale: scales[viewMode] || 375,
       gap: gaps[viewMode] || 0,
       orientationFilter,
       sortField,
@@ -4795,7 +4799,7 @@ function createPRNG(seed: number) {
           datasetName: currentDs?.name,
           categoryName: currentCat?.name,
           viewMode,
-          scale: scales[viewMode] || 140,
+          scale: scales[viewMode] || 375,
           gap: gaps[viewMode] || 0,
           orientationFilter,
           sortField,
@@ -6938,6 +6942,12 @@ Images imported: ${importedImages}`);
         });
         return;
       }
+      if (key === "i" || key === "I") {
+        if (e.repeat) return;
+        e.preventDefault();
+        setIsPromptModalOpen((prev) => !prev);
+        return;
+      }
       if (key === "Delete") {
         if (e.repeat) return;
         e.preventDefault();
@@ -6947,6 +6957,11 @@ Images imported: ${importedImages}`);
       
       if (key === "Escape" || key === "Backspace" || key === "Enter") {
         if (e.repeat) return;
+        if (key === "Escape" && isPromptModalOpen) {
+          e.preventDefault();
+          setIsPromptModalOpen(false);
+          return;
+        }
         e.preventDefault();
         setIsFullscreen(false);
         return;
@@ -7102,6 +7117,7 @@ Images imported: ${importedImages}`);
     stopZooming,
     handleKeyRDown,
     handleKeyRUp,
+    isPromptModalOpen,
   ]);
 
   const handleDownloadImage = (image: ImageRecord) => {
@@ -14042,9 +14058,26 @@ Images imported: ${importedImages}`);
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
+                    setIsPromptModalOpen((prev) => !prev);
+                  }}
+                  className={cn(
+                    "p-1.5 rounded transition-colors touch-none cursor-pointer",
+                    isPromptModalOpen
+                      ? isFullscreenDarkText
+                        ? "bg-black/25 text-black"
+                        : "bg-white/25 text-white"
+                      : "hover:bg-white/20"
+                  )}
+                  title={t("Prompt & Details (I)", "プロンプト・詳細表示 (I)")}
+                >
+                  <FileText size={18} />
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
                     if (selectedImage) handleDownloadImage(selectedImage);
                   }}
-                  className="p-1.5 hover:bg-white/20 rounded transition-colors touch-none"
+                  className="p-1.5 hover:bg-white/20 rounded transition-colors touch-none cursor-pointer"
                   title={t("Download", "ダウンロード")}
                 >
                   <Download size={18} />
@@ -14254,6 +14287,15 @@ Images imported: ${importedImages}`);
                   </motion.div>
                 )}
               </AnimatePresence>
+
+              <PromptInspectorModal
+                isOpen={isPromptModalOpen}
+                onClose={() => setIsPromptModalOpen(false)}
+                image={selectedImage}
+                portraitMode={portraitMode}
+                formatBytes={formatBytes}
+                t={t}
+              />
             </motion.div>
           </motion.div>
         )}
