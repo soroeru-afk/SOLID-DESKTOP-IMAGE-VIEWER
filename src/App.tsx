@@ -72,6 +72,7 @@ import {
   Undo,
   Crop,
   FileText,
+  Upload,
 } from "lucide-react";
 import {
   ImageRecord,
@@ -129,6 +130,11 @@ import { CategoryExplorer } from "./components/CategoryExplorer";
 import { PromptInspectorModal } from "./components/modals";
 import { cn } from "./lib/utils";
 import { ReactSortable } from "react-sortablejs";
+import {
+  buildSystemConfigExportPayload,
+  downloadJsonFile,
+  parseAndApplySystemConfigJson,
+} from "./lib/systemConfig";
 
 type ViewMode = "grid-sq" | "grid-ma" | "grid-un" | "list" | "free";
 type UniformCropPosition = "top" | "upper" | "center" | "bottom" | "left" | "right";
@@ -911,6 +917,7 @@ export default function App() {
     else if (theme === "WHITE") color = "#ffffff";
     else if (theme === "LIGHT") color = "#e2e8f0";
     else if (theme === "LIGHT_GRAY") color = "#e3e3e3";
+    else if (theme === "COOL_GRAY") color = "#bfc9d6";
     else if (theme === "GRAY") color = "#c7c7c7";
     else if (theme === "PAPER") color = "#F2EFE6";
     else if (theme === "RED") color = "#0d0404";
@@ -983,6 +990,7 @@ export default function App() {
   const [imgDims, setImgDims] = useState({ w: 0, h: 0 });
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const systemConfigImportInputRef = useRef<HTMLInputElement>(null);
 
   interface ScrollAnchorState {
     id: string;
@@ -5051,6 +5059,149 @@ function createPRNG(seed: number) {
     const initialIds = (activeDatasetId && activeDatasetId !== "all") ? [activeDatasetId] : datasets.map(d => d.id);
     setSelectedExportDatasetIds(initialIds);
     setShowExportModal(true);
+  };
+
+  const handleExportSystemConfig = () => {
+    try {
+      const payload = buildSystemConfigExportPayload();
+      const ts = new Date().toISOString().slice(0, 10);
+      downloadJsonFile(payload, `solid-viewer-system-config-${ts}.json`);
+      const patternCount = payload.renameReplacePatterns.length;
+      const settingCount = Object.keys(payload.settings).length;
+      showNotification(
+        language === "JP"
+          ? `システム設定JSONを保存しました（設定${settingCount}項目 / 置換パターン${patternCount}件）`
+          : `System config exported (${settingCount} settings, ${patternCount} patterns)`
+      );
+    } catch (err) {
+      console.error("System config export failed:", err);
+      showNotification(
+        language === "JP"
+          ? "システム設定のエクスポートに失敗しました"
+          : "Failed to export system config"
+      );
+    }
+  };
+
+  const handleImportSystemConfigChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const res = parseAndApplySystemConfigJson(text, {
+        applySettings: true,
+        patternImportMode: "merge",
+      });
+
+      const s = res.appliedSettings;
+      if (s.app_theme) {
+        const tVal = s.app_theme === "WARM_GRAY" || s.app_theme === "COOL_GRAY" ? "LIGHT_GRAY" : s.app_theme;
+        setTheme(tVal as any);
+      }
+      if (s.app_font) setAppFont(s.app_font as any);
+      if (s.app_viewMode) setViewMode(s.app_viewMode as ViewMode);
+      if (s.app_openAction) setOpenAction(s.app_openAction as any);
+      if (s.app_sort_field) setSortField(s.app_sort_field as any);
+      if (s.app_sort_orders) {
+        try { setSortOrders(JSON.parse(s.app_sort_orders)); } catch {}
+      }
+      if (s.app_size_filter_mode) setSizeFilterMode(s.app_size_filter_mode as any);
+      if (s.app_group_by_size !== undefined) setGroupBySize(s.app_group_by_size === "true");
+      if (s.auto_scroll_speed) {
+        const v = parseInt(s.auto_scroll_speed, 10);
+        if (Number.isFinite(v)) setAutoScrollSpeed(v);
+      }
+      if (s.auto_scroll_px_per_sec) {
+        const v = parseInt(s.auto_scroll_px_per_sec, 10);
+        if (Number.isFinite(v)) setAutoScrollPxPerSec(v);
+      }
+      if (s.wheel_sensitivity) {
+        const v = parseFloat(s.wheel_sensitivity);
+        if (Number.isFinite(v)) setWheelSensitivity(v);
+      }
+      if (s.wheel_invert !== undefined) setWheelInvert(s.wheel_invert === "true");
+      if (s.drag_invert !== undefined) setDragInvert(s.drag_invert === "true");
+      if (s.kbd_stop_mode === "REVERSE" || s.kbd_stop_mode === "SAME") setKbdStopMode(s.kbd_stop_mode);
+      if (s.arrow_key_mode === "SPEED" || s.arrow_key_mode === "NAVIGATE") setArrowKeyMode(s.arrow_key_mode);
+      if (s.scatterLimit) {
+        const v = parseInt(s.scatterLimit, 10);
+        if (Number.isFinite(v) && v >= 10 && v <= 100) setScatterLimit(v);
+      }
+      if (s.scatterAspectMode === "natural" || s.scatterAspectMode === "square") setScatterAspectMode(s.scatterAspectMode);
+      if (s.scatterRotationRange) {
+        const v = parseInt(s.scatterRotationRange, 10);
+        if (Number.isFinite(v) && v >= 0 && v <= 80) setScatterRotationRange(v);
+      }
+      if (s.isScatterSettingsExpanded !== undefined) setIsScatterSettingsExpanded(s.isScatterSettingsExpanded === "true");
+      if (s.uniformRatioMode === "auto" || s.uniformRatioMode === "fixed") setUniformRatioMode(s.uniformRatioMode);
+      if (s.uniformAutoMethod === "geometric" || s.uniformAutoMethod === "median") setUniformAutoMethod(s.uniformAutoMethod);
+      if (s.uniformFixedAspect) {
+        const v = parseFloat(s.uniformFixedAspect);
+        if (Number.isFinite(v) && v >= 0.35 && v <= 2.8) setUniformFixedAspect(v);
+      }
+      if (s.uniformCropPosition && ["top", "upper", "center", "bottom", "left", "right"].includes(s.uniformCropPosition)) {
+        setUniformCropPosition(s.uniformCropPosition as UniformCropPosition);
+      }
+      if (s.isUniformSettingsExpanded !== undefined) setIsUniformSettingsExpanded(s.isUniformSettingsExpanded === "true");
+      if (s.homeViewMode && ["text", "popup", "card", "cover", "list"].includes(s.homeViewMode)) {
+        setHomeViewMode(s.homeViewMode as any);
+      }
+      if (s.app_sidebarWidth) {
+        const v = parseInt(s.app_sidebarWidth, 10);
+        if (Number.isFinite(v)) setSidebarWidth(Math.max(300, v));
+      }
+      if (s.app_sidebarFontSize) setSidebarFontSize(s.app_sidebarFontSize as any);
+      if (s.sidebarOrder) {
+        try { setSidebarOrder(JSON.parse(s.sidebarOrder)); } catch {}
+      }
+      if (s.isFormationExpanded !== undefined) setIsFormationExpanded(s.isFormationExpanded === "true");
+      if (s.isNavExpanded !== undefined) setIsNavExpanded(s.isNavExpanded === "true");
+      if (s.isDataSetsExpanded !== undefined) setIsDataSetsExpanded(s.isDataSetsExpanded === "true");
+      if (s.app_bottom_panel_wide !== undefined) setIsBottomPanelWide(s.app_bottom_panel_wide === "true");
+      if (s.isTrackInfoCollapsed !== undefined) setIsTrackInfoCollapsed(s.isTrackInfoCollapsed === "true");
+      if (s.app_bottom_panel_height) {
+        const v = parseInt(s.app_bottom_panel_height, 10);
+        if (Number.isFinite(v)) setBottomPanelHeight(Math.min(850, Math.max(160, v)));
+      }
+      if (s.app_jog_controller_theme === "white" || s.app_jog_controller_theme === "dark" || s.app_jog_controller_theme === "glass") {
+        setJogControllerTheme(s.app_jog_controller_theme);
+      }
+      if (s.app_stock_display_mode === "list" || s.app_stock_display_mode === "tile") {
+        setStockDisplayMode(s.app_stock_display_mode);
+      }
+      if (s.app_stock_panel_expanded !== undefined) setIsStockPanelExpanded(s.app_stock_panel_expanded === "true");
+      if (s.theme_folder_colors) {
+        try { setThemeFolderColors((prev) => ({ ...prev, ...JSON.parse(s.theme_folder_colors!) })); } catch {}
+      }
+      if (s.main_bg_color_override) setMainBgColorOverride(s.main_bg_color_override);
+      if (s.cover_opacity) {
+        const v = parseInt(s.cover_opacity, 10);
+        if (Number.isFinite(v)) setCoverOpacity(v);
+      }
+      if (s.cover_blur !== undefined) setCoverBlur(s.cover_blur === "true");
+      if (s.app_custom_ui_preset) {
+        try {
+          const p = JSON.parse(s.app_custom_ui_preset);
+          if (p && typeof p === "object") {
+            setSavedUiPreset((prev) => ({ ...prev, ...p }));
+          }
+        } catch {}
+      }
+
+      showNotification(
+        language === "JP"
+          ? `システム設定を取り込みました（設定${res.appliedSettingsCount}項目 / 置換パターン${res.importedPatternsCount}件）`
+          : `Imported config (${res.appliedSettingsCount} settings, ${res.importedPatternsCount} patterns)`
+      );
+    } catch (err) {
+      console.error("System config import failed:", err);
+      showNotification(
+        language === "JP"
+          ? "無効なシステム設定JSONファイルです"
+          : "Invalid system config JSON file"
+      );
+    }
   };
 
   const handleImportAll = async () => {
@@ -10534,6 +10685,47 @@ Images imported: ${importedImages}`);
                               </div>
                             </div>
 
+                            {/* 6.5. SYSTEM CONFIG BACKUP (LIGHTWEIGHT JSON WITHOUT IMAGES) */}
+                            <div className="flex flex-col gap-1.5 p-2 bg-panel-bg border border-panel-border rounded-xs">
+                              <div className="flex items-center justify-between font-mono text-[10px] text-text-muted tracking-wider uppercase font-bold border-b border-panel-border pb-1">
+                                <div className="flex items-center gap-1.5">
+                                  <Settings size={12} className="text-accent" />
+                                  <span>{t("SYSTEM CONFIG BACKUP (.JSON)", "システム設定・置換パターン (.JSON)")}</span>
+                                </div>
+                              </div>
+                              <div className="text-[9px] text-text-secondary leading-normal">
+                                {t(
+                                  "Export/import app settings & rename replace patterns as a lightweight JSON file (excludes images, stocks & favorites).",
+                                  "画像データやストック等を含まず、アプリ設定と文字置換パターンのみを軽量JSONファイルで保存・復元します。"
+                                )}
+                              </div>
+                              <div className="flex gap-2 pt-1">
+                                <SolidButton
+                                  onClick={handleExportSystemConfig}
+                                  className="flex-1 justify-center text-[10px] py-1.5 gap-1"
+                                  title={t("Export system config & rename patterns to JSON", "システム設定と置換パターンをJSONファイルとして保存")}
+                                >
+                                  <Download size={11} />
+                                  <span>{t("EXPORT CONFIG", "設定を保存")}</span>
+                                </SolidButton>
+                                <SolidButton
+                                  onClick={() => systemConfigImportInputRef.current?.click()}
+                                  className="flex-1 justify-center text-[10px] py-1.5 gap-1"
+                                  title={t("Import system config or rename patterns JSON", "JSONファイルからシステム設定や置換パターンを復元")}
+                                >
+                                  <Upload size={11} />
+                                  <span>{t("IMPORT CONFIG", "設定を読込")}</span>
+                                </SolidButton>
+                                <input
+                                  ref={systemConfigImportInputRef}
+                                  type="file"
+                                  accept=".json,application/json"
+                                  onChange={handleImportSystemConfigChange}
+                                  className="hidden"
+                                />
+                              </div>
+                            </div>
+
                             {/* 7. RESET GENERAL SETTINGS */}
                             <div className="pt-1.5 border-t border-panel-border flex items-center justify-between">
                               <span className="text-[10px] text-text-muted font-mono">{t("GENERAL SETTINGS", "一般設定の初期化")}</span>
@@ -13584,11 +13776,6 @@ Images imported: ${importedImages}`);
               "fixed inset-0 z-[100] bg-root-bg/90 flex items-center justify-center transition-all duration-300",
               isAppFullscreen ? "p-0" : "p-8"
             )}
-            onPointerDown={(e) => {
-              if (e.target === e.currentTarget) {
-                setIsFullscreen(false);
-              }
-            }}
           >
             <motion.div
               className={cn(

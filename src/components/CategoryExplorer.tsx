@@ -37,10 +37,28 @@ import {
   ArrowDownZA,
   List,
   Bookmark,
+  ChevronDown,
+  ChevronUp,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Save,
+  Download,
+  Upload,
 } from "lucide-react";
 import { CategoryRecord, DatasetRecord, ImageRecord, getImagesByDataset } from "../lib/db";
 import { cn } from "../lib/utils";
 import { FolderIconComponent } from "./FolderIcon";
+import {
+  DEFAULT_RENAME_SYMBOLS,
+  RenameReplacePattern,
+  SYSTEM_CONFIG_UPDATED_EVENT,
+  buildRenamePatternsExportPayload,
+  downloadJsonFile,
+  extractLeadingSymbolPrefix,
+  loadRenameReplacePatterns,
+  parseAndApplySystemConfigJson,
+  saveRenameReplacePatterns,
+} from "../lib/systemConfig";
 
 interface CategoryExplorerProps {
   categories: CategoryRecord[];
@@ -164,11 +182,27 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
   const [bulkRenameTab, setBulkRenameTab] = useState<"quick" | "replace" | "prefix">("quick");
   const [targetScope, setTargetScope] = useState<"all_items" | "all_datasets" | "all_categories" | "selected">("all_items");
   const [renameSortMode, setRenameSortMode] = useState<"tree" | "name-asc" | "name-desc">("tree");
+  const [rootFirstInRename, setRootFirstInRename] = useState<boolean>(true);
+  const [collapsedRenameGroups, setCollapsedRenameGroups] = useState<Set<string>>(new Set());
   const [checkedRenameIds, setCheckedRenameIds] = useState<Set<string>>(new Set());
   const [filterSearch, setFilterSearch] = useState("");
   const [quickNames, setQuickNames] = useState<Record<string, string>>({});
   const [replaceSearch, setReplaceSearch] = useState("");
   const [replaceWith, setReplaceWith] = useState("");
+  const [appendSpaceToSymbol, setAppendSpaceToSymbol] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("app_rename_symbol_space") !== "false";
+    } catch {
+      return true;
+    }
+  });
+  const [savedReplacePatterns, setSavedReplacePatterns] = useState<RenameReplacePattern[]>(() =>
+    loadRenameReplacePatterns()
+  );
+  const [patternLabelInput, setPatternLabelInput] = useState("");
+  const [patternStatusMsg, setPatternStatusMsg] = useState<string | null>(null);
+  const [isSearchDropActive, setIsSearchDropActive] = useState(false);
+  const patternImportInputRef = useRef<HTMLInputElement | null>(null);
   const [prefixInput, setPrefixInput] = useState("");
   const [suffixInput, setSuffixInput] = useState("");
   const [trimStart, setTrimStart] = useState<number>(0);
@@ -178,6 +212,22 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
   const [numberDigits, setNumberDigits] = useState(2);
   const [numberPosition, setNumberPosition] = useState<"prefix" | "suffix">("prefix");
   const [numberOrder, setNumberOrder] = useState<"asc" | "desc">("asc");
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("app_rename_symbol_space", String(appendSpaceToSymbol));
+    } catch {
+      // ignore
+    }
+  }, [appendSpaceToSymbol]);
+
+  useEffect(() => {
+    const syncPatterns = () => {
+      setSavedReplacePatterns(loadRenameReplacePatterns());
+    };
+    window.addEventListener(SYSTEM_CONFIG_UPDATED_EVENT, syncPatterns);
+    return () => window.removeEventListener(SYSTEM_CONFIG_UPDATED_EVENT, syncPatterns);
+  }, []);
 
   // Get current active category
   const currentCategory = activeCategoryId
@@ -733,6 +783,9 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
     setQuickNames(initNames);
     setReplaceSearch("");
     setReplaceWith("");
+    setPatternLabelInput("");
+    setPatternStatusMsg(null);
+    setIsSearchDropActive(false);
     setPrefixInput("");
     setSuffixInput("");
     setTrimStart(0);
@@ -746,12 +799,120 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
     setBulkRenameTab("quick");
     setTargetScope("all_items");
     setRenameSortMode("tree");
+    setRootFirstInRename(true);
+    setSavedReplacePatterns(loadRenameReplacePatterns());
+
+    // Collapse existing category groups by default so newly added root/unclassified items are immediately visible at top without scrolling
+    const topCategories = categories.filter((c) => !c.parentId).map((c) => c.id);
+    const hasRootDatasets = datasets.some((d) => !d.categoryId);
+    if (hasRootDatasets) {
+      setCollapsedRenameGroups(new Set(topCategories));
+    } else {
+      setCollapsedRenameGroups(new Set());
+    }
 
     // Check ALL items by default when opening
     const allIds = [...categories.map((c) => c.id), ...datasets.map((d) => d.id)];
     setCheckedRenameIds(new Set(allIds));
 
     setShowBulkRenameModal(true);
+  };
+
+  const showRenamePatternToast = (msg: string) => {
+    setPatternStatusMsg(msg);
+    window.setTimeout(() => {
+      setPatternStatusMsg((prev) => (prev === msg ? null : prev));
+    }, 2600);
+  };
+
+  const handleSaveReplacePattern = () => {
+    if (!replaceSearch) {
+      showRenamePatternToast(t("Enter search text first", "置換前文字列を入力してください"));
+      return;
+    }
+    const autoLabel = `${replaceSearch} → ${replaceWith === "" ? t("(Delete)", "(削除)") : replaceWith}`;
+    const label = patternLabelInput.trim() || autoLabel;
+    const newPattern: RenameReplacePattern = {
+      id: `pat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      label,
+      search: replaceSearch,
+      replace: replaceWith,
+      createdAt: Date.now(),
+    };
+    const next = [
+      newPattern,
+      ...savedReplacePatterns.filter(
+        (p) => !(p.search === newPattern.search && p.replace === newPattern.replace)
+      ),
+    ];
+    setSavedReplacePatterns(next);
+    saveRenameReplacePatterns(next);
+    setPatternLabelInput("");
+    showRenamePatternToast(t("Pattern saved", "置換パターンを登録しました"));
+  };
+
+  const handleDeleteReplacePattern = (patternId: string) => {
+    const next = savedReplacePatterns.filter((p) => p.id !== patternId);
+    setSavedReplacePatterns(next);
+    saveRenameReplacePatterns(next);
+  };
+
+  const handleApplyReplacePattern = (pattern: RenameReplacePattern) => {
+    setReplaceSearch(pattern.search);
+    setReplaceWith(pattern.replace);
+    showRenamePatternToast(t(`Loaded: ${pattern.label}`, `読込: ${pattern.label}`));
+  };
+
+  const handleExportPatternsJson = () => {
+    const payload = buildRenamePatternsExportPayload(savedReplacePatterns);
+    const ts = new Date().toISOString().slice(0, 10);
+    downloadJsonFile(payload, `rename-patterns-${ts}.json`);
+    showRenamePatternToast(
+      t(`Exported ${savedReplacePatterns.length} pattern(s)`, `${savedReplacePatterns.length}件のパターンを書き出しました`)
+    );
+  };
+
+  const handleImportPatternsJsonChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const res = parseAndApplySystemConfigJson(text, {
+        applySettings: false,
+        patternImportMode: "merge",
+      });
+      setSavedReplacePatterns(res.mergedPatterns);
+      showRenamePatternToast(
+        t(
+          `Imported ${res.importedPatternsCount} pattern(s)`,
+          `${res.importedPatternsCount}件のパターンを取り込みました`
+        )
+      );
+    } catch {
+      showRenamePatternToast(t("Invalid JSON file", "無効なJSONファイルです"));
+    }
+  };
+
+  const handleSearchBoxDrop = (e: React.DragEvent<HTMLElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsSearchDropActive(false);
+    const customText = e.dataTransfer.getData("application/x-rename-text");
+    const plainText = e.dataTransfer.getData("text/plain");
+    const dropped = customText || plainText;
+    if (dropped) {
+      setReplaceSearch(dropped);
+    }
+  };
+
+  const toggleRenameGroupCollapse = (groupKey: string) => {
+    setCollapsedRenameGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupKey)) next.delete(groupKey);
+      else next.add(groupKey);
+      return next;
+    });
   };
 
   const toggleItemRenameCheck = (id: string) => {
@@ -903,9 +1064,10 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
       walkCategoriesForDatasets(null);
       // Root / Unclassified datasets
       const rootLabel = t("ALL IMAGE DATA (Root / Unclassified)", "ALL IMAGE DATA (ルート / 未分類)");
+      const rootItems: BulkRenameRawItem[] = [];
       sortDs(datasets.filter((d) => !visitedDsIds.has(d.id))).forEach((ds) => {
         visitedDsIds.add(ds.id);
-        orderedList.push({
+        rootItems.push({
           id: ds.id,
           type: "dataset",
           originalName: ds.name,
@@ -915,6 +1077,12 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
           groupLabel: rootLabel,
         });
       });
+
+      if (rootFirstInRename && rootItems.length > 0) {
+        orderedList.unshift(...rootItems);
+      } else {
+        orderedList.push(...rootItems);
+      }
     } else if (targetScope === "all_items") {
       const walkAllItems = (parentId: string | null, depth: number, rootCat: CategoryRecord | null) => {
         const children = sortCats(
@@ -972,9 +1140,10 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
 
       // Root / Unclassified datasets
       const rootLabel = t("ALL IMAGE DATA (Root / Unclassified)", "ALL IMAGE DATA (ルート / 未分類)");
+      const rootItems: BulkRenameRawItem[] = [];
       sortDs(datasets.filter((d) => !visitedDsIds.has(d.id))).forEach((ds) => {
         visitedDsIds.add(ds.id);
-        orderedList.push({
+        rootItems.push({
           id: ds.id,
           type: "dataset",
           originalName: ds.name,
@@ -984,6 +1153,12 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
           groupLabel: rootLabel,
         });
       });
+
+      if (rootFirstInRename && rootItems.length > 0) {
+        orderedList.unshift(...rootItems);
+      } else {
+        orderedList.push(...rootItems);
+      }
     } else {
       // CURRENT VIEW: Subcategories then Datasets in current folder
       const curPath = getCatPathString(activeCategoryId);
@@ -2616,7 +2791,7 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                 exit={{ opacity: 0 }}
                 className="fixed inset-0 z-[130] bg-root-bg/80 flex items-center justify-center p-4 backdrop-blur-sm"
               >
-                <div className="bg-panel-bg border border-accent/60 p-5 font-mono w-[780px] max-w-[96vw] h-[840px] max-h-[96vh] flex flex-col shadow-2xl rounded-xs">
+                <div className="bg-panel-bg border border-accent/60 p-5 font-mono w-[880px] max-w-[96vw] h-[860px] max-h-[96vh] flex flex-col shadow-2xl rounded-xs">
                   {/* Header */}
                   <div className="flex items-center justify-between pb-3 border-b border-panel-border/60 mb-3 shrink-0">
                     <div className="flex items-center gap-2">
@@ -2752,30 +2927,242 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                     )}
 
                     {bulkRenameTab === "replace" && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 my-auto font-mono">
-                        <div>
-                          <label className="block text-[10px] text-text-muted mb-1 font-bold uppercase">
-                            {t("SEARCH TEXT (置換前の文字)", "置換前（検索）文字列")}
-                          </label>
-                          <input
-                            type="text"
-                            value={replaceSearch}
-                            onChange={(e) => setReplaceSearch(e.target.value)}
-                            placeholder={t("e.g. 2024", "例: 2024 や [旧]")}
-                            className="w-full bg-panel-bg border border-panel-border text-text-primary px-2.5 py-1.5 text-xs rounded-xs focus:outline-none focus:border-accent"
-                          />
+                      <div className="space-y-2.5 font-mono">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {/* LEFT: Search Text + Drag & Drop Target */}
+                          <div
+                            onDragOver={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              e.dataTransfer.dropEffect = "copy";
+                              if (!isSearchDropActive) setIsSearchDropActive(true);
+                            }}
+                            onDragLeave={(e) => {
+                              e.preventDefault();
+                              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                                setIsSearchDropActive(false);
+                              }
+                            }}
+                            onDrop={handleSearchBoxDrop}
+                            className={cn(
+                              "flex flex-col gap-1.5 p-2.5 border rounded-xs transition-colors",
+                              isSearchDropActive
+                                ? "bg-accent/15 border-solid border-accent"
+                                : "bg-panel-bg/60 border-dashed border-panel-border"
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <label className="text-[10px] text-text-primary font-bold uppercase">
+                                {t("SEARCH TEXT (DROP TARGET)", "置換前（下の文字を選択してここへD&D）")}
+                              </label>
+                              {replaceSearch && (
+                                <button
+                                  type="button"
+                                  onClick={() => setReplaceSearch("")}
+                                  className="text-[10px] text-text-muted hover:text-text-primary cursor-pointer px-1"
+                                  title={t("Clear", "クリア")}
+                                >
+                                  {t("CLEAR", "消去")}
+                                </button>
+                              )}
+                            </div>
+                            <input
+                              type="text"
+                              value={replaceSearch}
+                              onChange={(e) => setReplaceSearch(e.target.value)}
+                              onDrop={handleSearchBoxDrop}
+                              placeholder={t("Drag text/item from list below or type...", "下のリストから文字や項目をここへドラッグ&ドロップ、または直接入力")}
+                              className="w-full bg-root-bg border border-panel-border text-text-primary px-2.5 py-1.5 text-xs rounded-xs focus:outline-none focus:border-accent"
+                            />
+                            <div className="flex flex-wrap items-center justify-between gap-1.5 min-h-[20px]">
+                              <span className="text-[9px] text-text-muted">
+                                {isSearchDropActive
+                                  ? t("DROP TO SET SEARCH TEXT", "ここにドロップして置換前にセット")
+                                  : t("Tip: Select partial text or drag grip from list below", "ヒント: 下の文字をなぞってD&D、または左側グリップをD&D")}
+                              </span>
+                              {(() => {
+                                const extracted = extractLeadingSymbolPrefix(replaceSearch);
+                                if (!extracted || extracted === replaceSearch) return null;
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => setReplaceSearch(extracted)}
+                                    className="px-1.5 py-0.5 text-[9px] font-bold bg-accent/15 hover:bg-accent/25 border border-accent/40 text-accent rounded-xs cursor-pointer transition-colors"
+                                    title={t("Keep only leading symbol + space", "先頭の記号＋スペースだけを抽出")}
+                                  >
+                                    {t(`Extract symbol "${extracted}"`, `先頭記号のみ抽出 「${extracted}」`)}
+                                  </button>
+                                );
+                              })()}
+                            </div>
+                          </div>
+
+                          {/* RIGHT: Replace With + Symbol Palette (with half-width space) */}
+                          <div className="flex flex-col gap-1.5 p-2.5 border border-panel-border/80 bg-panel-bg/60 rounded-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <label className="text-[10px] text-text-muted font-bold uppercase">
+                                {t("REPLACE WITH", "置換後（新しい文字列・記号）")}
+                              </label>
+                              <div className="flex items-center gap-2">
+                                <label className="inline-flex items-center gap-1 text-[10px] text-text-secondary cursor-pointer select-none">
+                                  <input
+                                    type="checkbox"
+                                    checked={appendSpaceToSymbol}
+                                    onChange={(e) => setAppendSpaceToSymbol(e.target.checked)}
+                                    className="accent-accent cursor-pointer"
+                                  />
+                                  <span>{t("+ Space", "+ 半角スペース")}</span>
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => setReplaceWith("")}
+                                  className="px-1.5 py-0.5 text-[9px] font-bold border border-panel-border bg-root-bg text-text-secondary hover:text-text-primary rounded-xs cursor-pointer"
+                                  title={t("Set empty (remove matched text)", "空文字にする（対象文字を削除）")}
+                                >
+                                  {t("EMPTY (DEL)", "空白(削除)")}
+                                </button>
+                              </div>
+                            </div>
+                            <input
+                              type="text"
+                              value={replaceWith}
+                              onChange={(e) => setReplaceWith(e.target.value)}
+                              placeholder={t("Select symbol below or type...", "下の記号ボタンから選択、または直接入力")}
+                              className="w-full bg-root-bg border border-panel-border text-text-primary px-2.5 py-1.5 text-xs rounded-xs focus:outline-none focus:border-accent"
+                            />
+                            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                              {DEFAULT_RENAME_SYMBOLS.map((item) => {
+                                const val = appendSpaceToSymbol ? `${item.symbol} ` : item.symbol;
+                                const isActive = replaceWith === val;
+                                return (
+                                  <button
+                                    key={item.symbol}
+                                    type="button"
+                                    onClick={() => setReplaceWith(val)}
+                                    title={`${item.nameJa}${appendSpaceToSymbol ? " (+半角スペース)" : ""}`}
+                                    className={cn(
+                                      "h-6 px-1.5 min-w-[26px] inline-flex items-center justify-center text-xs border rounded-xs transition-colors cursor-pointer",
+                                      isActive
+                                        ? "bg-accent text-accent-text border-accent font-bold"
+                                        : "bg-root-bg border-panel-border text-text-primary hover:border-accent hover:text-accent"
+                                    )}
+                                  >
+                                    <span>{item.symbol}</span>
+                                    {appendSpaceToSymbol && (
+                                      <span className="text-[8px] opacity-55 ml-0.5">␣</span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
                         </div>
-                        <div>
-                          <label className="block text-[10px] text-text-muted mb-1 font-bold uppercase">
-                            {t("REPLACE WITH (置換後の文字)", "置換後（新しい）文字列")}
-                          </label>
-                          <input
-                            type="text"
-                            value={replaceWith}
-                            onChange={(e) => setReplaceWith(e.target.value)}
-                            placeholder={t("e.g. 2025", "例: 2025 や [新]")}
-                            className="w-full bg-panel-bg border border-panel-border text-text-primary px-2.5 py-1.5 text-xs rounded-xs focus:outline-none focus:border-accent"
-                          />
+
+                        {/* Saved Replace Patterns Bar & JSON Export/Import */}
+                        <div className="p-2 border border-panel-border/70 bg-panel-bg/40 rounded-xs space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] font-bold text-text-muted uppercase">
+                                {t("SAVED PATTERNS", "登録済み置換パターン")}
+                              </span>
+                              <span className="text-[10px] text-text-muted tabular-nums">
+                                ({savedReplacePatterns.length})
+                              </span>
+                              {patternStatusMsg && (
+                                <span className="text-[10px] text-accent font-bold ml-1">
+                                  {patternStatusMsg}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={patternLabelInput}
+                                onChange={(e) => setPatternLabelInput(e.target.value)}
+                                placeholder={t("Pattern name (optional)", "パターン名(任意)")}
+                                className="w-32 bg-root-bg border border-panel-border text-text-primary px-1.5 py-0.5 text-[10px] rounded-xs focus:outline-none focus:border-accent"
+                              />
+                              <button
+                                type="button"
+                                onClick={handleSaveReplacePattern}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold border border-accent/50 bg-accent/15 text-accent hover:bg-accent/25 rounded-xs cursor-pointer transition-colors"
+                                title={t("Save current Search -> Replace rule", "現在の置換前→置換後の組み合わせを登録")}
+                              >
+                                <Save size={11} />
+                                <span>{t("SAVE", "登録")}</span>
+                              </button>
+                              <div className="w-px h-3.5 bg-panel-border mx-0.5" />
+                              <button
+                                type="button"
+                                onClick={handleExportPatternsJson}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold border border-panel-border bg-root-bg text-text-secondary hover:text-text-primary hover:border-accent rounded-xs cursor-pointer transition-colors"
+                                title={t("Export patterns to JSON file", "置換パターンをJSONファイルに書き出し")}
+                              >
+                                <Download size={10} />
+                                <span>JSON</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => patternImportInputRef.current?.click()}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold border border-panel-border bg-root-bg text-text-secondary hover:text-text-primary hover:border-accent rounded-xs cursor-pointer transition-colors"
+                                title={t("Import patterns from JSON file", "JSONファイルから置換パターンを読み込み")}
+                              >
+                                <Upload size={10} />
+                                <span>JSON</span>
+                              </button>
+                              <input
+                                ref={patternImportInputRef}
+                                type="file"
+                                accept=".json,application/json"
+                                onChange={handleImportPatternsJsonChange}
+                                className="hidden"
+                              />
+                            </div>
+                          </div>
+
+                          {savedReplacePatterns.length > 0 ? (
+                            <div className="flex flex-wrap gap-1.5 max-h-[68px] overflow-y-auto scrollbar-dark pt-0.5">
+                              {savedReplacePatterns.map((pat) => {
+                                const isCurrent =
+                                  replaceSearch === pat.search && replaceWith === pat.replace;
+                                return (
+                                  <div
+                                    key={pat.id}
+                                    className={cn(
+                                      "inline-flex items-center border rounded-xs text-[10px] overflow-hidden transition-colors",
+                                      isCurrent
+                                        ? "border-accent bg-accent/15 text-text-primary"
+                                        : "border-panel-border bg-root-bg text-text-secondary hover:border-accent/60"
+                                    )}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => handleApplyReplacePattern(pat)}
+                                      className="px-2 py-0.5 font-bold hover:text-text-primary cursor-pointer truncate max-w-[220px]"
+                                      title={`「${pat.search}」 → 「${pat.replace === "" ? "(削除)" : pat.replace}」`}
+                                    >
+                                      {pat.label}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteReplacePattern(pat.id)}
+                                      className="px-1 py-0.5 text-text-muted hover:text-red-400 border-l border-panel-border/60 cursor-pointer"
+                                      title={t("Delete pattern", "削除")}
+                                    >
+                                      <X size={10} />
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <div className="text-[10px] text-text-muted">
+                              {t(
+                                "No saved patterns yet. Set Search & Replace text above and click SAVE.",
+                                "登録パターンはまだありません。上の置換前・置換後を指定して「登録」を押すとワンクリックで呼び出せます。"
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}
@@ -2791,7 +3178,7 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                               type="text"
                               value={prefixInput}
                               onChange={(e) => setPrefixInput(e.target.value)}
-                              placeholder={t("e.g. [WORK] ", "例: 【重要】 や 01_")}
+                              placeholder={t("e.g. ■  or 01_", "例: ■  や 【重要】")}
                               className="w-full bg-panel-bg border border-panel-border text-text-primary px-2.5 py-1 text-xs rounded-xs focus:outline-none focus:border-accent"
                             />
                           </div>
@@ -2807,6 +3194,45 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                               className="w-full bg-panel-bg border border-panel-border text-text-primary px-2.5 py-1 text-xs rounded-xs focus:outline-none focus:border-accent"
                             />
                           </div>
+                        </div>
+
+                        {/* Quick Symbol Bar for Prefix */}
+                        <div className="flex flex-wrap items-center gap-1 bg-panel-bg/40 px-2 py-1.5 rounded-xs border border-panel-border/30">
+                          <span className="text-[9px] font-bold text-text-muted mr-1">
+                            {t("PREFIX MARK:", "先頭記号:")}
+                          </span>
+                          {DEFAULT_RENAME_SYMBOLS.map((item) => {
+                            const val = appendSpaceToSymbol ? `${item.symbol} ` : item.symbol;
+                            const isActive = prefixInput === val;
+                            return (
+                              <button
+                                key={`pfx-${item.symbol}`}
+                                type="button"
+                                onClick={() => setPrefixInput(val)}
+                                title={`${item.nameJa}${appendSpaceToSymbol ? " (+半角スペース)" : ""}`}
+                                className={cn(
+                                  "h-5 px-1.5 min-w-[24px] inline-flex items-center justify-center text-[11px] border rounded-xs transition-colors cursor-pointer",
+                                  isActive
+                                    ? "bg-accent text-accent-text border-accent font-bold"
+                                    : "bg-root-bg border-panel-border text-text-primary hover:border-accent hover:text-accent"
+                                )}
+                              >
+                                <span>{item.symbol}</span>
+                                {appendSpaceToSymbol && (
+                                  <span className="text-[8px] opacity-55 ml-0.5">␣</span>
+                                )}
+                              </button>
+                            );
+                          })}
+                          <label className="inline-flex items-center gap-1 text-[9px] text-text-secondary cursor-pointer select-none ml-auto">
+                            <input
+                              type="checkbox"
+                              checked={appendSpaceToSymbol}
+                              onChange={(e) => setAppendSpaceToSymbol(e.target.checked)}
+                              className="accent-accent cursor-pointer"
+                            />
+                            <span>{t("+ Space", "+ 半角スペース")}</span>
+                          </label>
                         </div>
 
                         {/* Character Trim Controls */}
@@ -2914,6 +3340,11 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                     const selectedCount = visibleItems.filter((i) => checkedRenameIds.has(i.id)).length;
                     const changedCount = visibleItems.filter((i) => checkedRenameIds.has(i.id) && i.newName !== i.originalName && i.newName.trim() !== "").length;
                     const isAllVisibleChecked = visibleItems.length > 0 && visibleItems.every((i) => checkedRenameIds.has(i.id));
+                    const isGroupingActive = targetScope === "all_datasets" || targetScope === "all_items";
+                    const isFiltering = filterSearch.trim().length > 0;
+                    const allGroupKeys = Array.from(new Set(visibleItems.map((i) => i.groupKey)));
+                    const isAllGroupsCollapsed =
+                      allGroupKeys.length > 0 && allGroupKeys.every((k) => collapsedRenameGroups.has(k));
 
                     return (
                       <>
@@ -2936,7 +3367,46 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                             <span>{t("PREVIEW & SELECTION", "対象選択＆結果確認")}</span>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {isGroupingActive && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setRootFirstInRename((prev) => !prev)}
+                                  className={cn(
+                                    "px-1.5 py-0.5 rounded-xs border text-[10px] font-mono transition-colors cursor-pointer whitespace-nowrap",
+                                    rootFirstInRename
+                                      ? "bg-accent/15 border-accent/50 text-accent font-bold"
+                                      : "bg-root-bg border-panel-border text-text-muted hover:text-text-primary"
+                                  )}
+                                  title={t("Show Unclassified / Root items at the very top", "未分類（ルート直下）の項目をリスト最上部に表示")}
+                                >
+                                  {t("ROOT TOP", "未分類を先頭")}
+                                </button>
+                                {!isFiltering && allGroupKeys.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (isAllGroupsCollapsed) {
+                                        setCollapsedRenameGroups(new Set());
+                                      } else {
+                                        setCollapsedRenameGroups(new Set(allGroupKeys));
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs border border-panel-border bg-root-bg text-[10px] font-mono text-text-secondary hover:text-text-primary hover:border-accent cursor-pointer whitespace-nowrap"
+                                    title={isAllGroupsCollapsed ? t("Expand all groups", "すべて展開") : t("Collapse all groups", "すべて折りたたむ")}
+                                  >
+                                    {isAllGroupsCollapsed ? (
+                                      <ChevronsUpDown size={11} />
+                                    ) : (
+                                      <ChevronsDownUp size={11} />
+                                    )}
+                                    <span>{isAllGroupsCollapsed ? t("EXPAND", "全展開") : t("COLLAPSE", "全閉")}</span>
+                                  </button>
+                                )}
+                              </>
+                            )}
+
                             {/* Sort Order Selector */}
                             <div className="flex items-center bg-root-bg border border-panel-border p-0.5 rounded-xs text-[10px] font-mono">
                               <button
@@ -2981,7 +3451,7 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                             </div>
 
                             {/* Search Filter Box */}
-                            <div className="flex items-center gap-1.5 bg-root-bg border border-panel-border px-2 py-0.5 rounded-xs w-36 sm:w-44">
+                            <div className="flex items-center gap-1.5 bg-root-bg border border-panel-border px-2 py-0.5 rounded-xs w-32 sm:w-40">
                               <Search size={11} className="text-text-muted shrink-0" />
                               <input
                                 type="text"
@@ -3005,6 +3475,23 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                           </div>
                         </div>
 
+                        {bulkRenameTab === "replace" && (
+                          <div className="flex items-center gap-2 px-4 py-1 bg-panel-bg/80 border border-b-0 border-panel-border text-[10px] font-mono text-text-secondary shrink-0">
+                            <span className="w-[106px] shrink-0 text-text-muted">
+                              {t("TARGET", "対象")}
+                            </span>
+                            <div className="flex items-center gap-2 flex-1 min-w-0">
+                              <span className="w-[48%] shrink-0 font-bold text-text-primary truncate">
+                                {t("BEFORE (Select text & drag up)", "変更前（文字を選択 → 上へD&D可）")}
+                              </span>
+                              <ArrowRight size={11} className="text-text-muted shrink-0" />
+                              <span className="flex-1 text-text-muted truncate">
+                                {t("AFTER (Preview)", "変更後（プレビュー確認）")}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+
                         <div className="flex-1 overflow-y-auto border border-panel-border bg-root-bg p-2.5 flex flex-col gap-1.5 mb-3 min-h-[180px] scrollbar-dark">
                           {visibleItems.length === 0 ? (
                             <div className="py-8 text-center text-xs text-text-muted font-mono">
@@ -3016,33 +3503,55 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                               const isChanged = isChecked && item.newName !== item.originalName && item.newName.trim() !== "";
                               const prevItem = idx > 0 ? visibleItems[idx - 1] : null;
                               const showGroupHeader =
-                                (targetScope === "all_datasets" || targetScope === "all_items") &&
+                                isGroupingActive &&
                                 (!prevItem || prevItem.groupKey !== item.groupKey);
                               const groupItems = showGroupHeader
                                 ? visibleItems.filter((v) => v.groupKey === item.groupKey)
                                 : [];
+                              const isGroupCollapsed =
+                                isGroupingActive && !isFiltering && collapsedRenameGroups.has(item.groupKey);
                               const isGroupAllChecked =
                                 groupItems.length > 0 && groupItems.every((v) => checkedRenameIds.has(v.id));
+                              const groupChangedCount = showGroupHeader
+                                ? groupItems.filter((g) => checkedRenameIds.has(g.id) && g.newName !== g.originalName && g.newName.trim() !== "").length
+                                : 0;
 
                               return (
                                 <React.Fragment key={item.id}>
                                   {showGroupHeader && (
                                     <div
+                                      onClick={() => !isFiltering && toggleRenameGroupCollapse(item.groupKey)}
                                       className={cn(
-                                        "flex items-center justify-between px-2.5 py-1 bg-panel-bg border border-panel-border/80 rounded-xs text-[11px] font-mono select-none",
-                                        idx > 0 && "mt-2"
+                                        "flex items-center justify-between px-2.5 py-1 bg-panel-bg border border-panel-border/80 rounded-xs text-[11px] font-mono select-none transition-colors",
+                                        !isFiltering && "cursor-pointer hover:border-accent/50",
+                                        idx > 0 && "mt-1.5"
                                       )}
                                     >
                                       <div className="flex items-center gap-1.5 min-w-0">
+                                        {!isFiltering && (
+                                          isGroupCollapsed ? (
+                                            <ChevronRight size={13} className="text-text-muted shrink-0" />
+                                          ) : (
+                                            <ChevronDown size={13} className="text-text-muted shrink-0" />
+                                          )
+                                        )}
                                         <Folder size={12} className="text-folder-icon shrink-0" />
                                         <span className="font-bold text-text-primary truncate">{item.groupLabel}</span>
                                         <span className="text-[10px] text-text-muted tabular-nums shrink-0">
                                           ({groupItems.length})
                                         </span>
+                                        {groupChangedCount > 0 && (
+                                          <span className="text-[10px] text-accent font-bold tabular-nums shrink-0">
+                                            +{groupChangedCount}変更
+                                          </span>
+                                        )}
                                       </div>
                                       <button
                                         type="button"
-                                        onClick={() => toggleGroupRenameCheck(groupItems.map((g) => g.id))}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          toggleGroupRenameCheck(groupItems.map((g) => g.id));
+                                        }}
                                         className="flex items-center gap-1 text-[10px] text-text-secondary hover:text-accent cursor-pointer shrink-0 ml-2"
                                         title={t("Toggle select all in this category", "このカテゴリー内を一括選択/解除")}
                                       >
@@ -3056,93 +3565,128 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                                     </div>
                                   )}
 
-                                  <div
-                                    style={
-                                      item.depth > 0 && (targetScope === "all_items" || targetScope === "all_categories")
-                                        ? { paddingLeft: `${Math.min(item.depth, 4) * 16 + 6}px` }
-                                        : undefined
-                                    }
-                                    className={cn(
-                                      "flex items-center gap-2 p-1.5 border rounded-xs transition-all",
-                                      !isChecked
-                                        ? "opacity-50 bg-panel-bg/20 border-panel-border/20"
-                                        : isChanged
-                                        ? "bg-accent/10 border-accent/40 shadow-xs"
-                                        : "bg-panel-bg/60 border-panel-border/40"
-                                    )}
-                                  >
-                                    {/* Tree Indent Guide */}
-                                    {item.depth > 0 && (targetScope === "all_items" || targetScope === "all_categories") && (
-                                      <span className="text-text-muted/60 text-[11px] font-mono select-none shrink-0 -ml-1">
-                                        └
-                                      </span>
-                                    )}
-
-                                    {/* Checkbox */}
-                                    <button
-                                      type="button"
-                                      onClick={() => toggleItemRenameCheck(item.id)}
-                                      className="p-0.5 shrink-0 cursor-pointer"
+                                  {!isGroupCollapsed && (
+                                    <div
+                                      style={
+                                        item.depth > 0 && (targetScope === "all_items" || targetScope === "all_categories")
+                                          ? { paddingLeft: `${Math.min(item.depth, 4) * 16 + 6}px` }
+                                          : undefined
+                                      }
+                                      className={cn(
+                                        "flex items-center gap-2 p-1.5 border rounded-xs transition-all",
+                                        !isChecked
+                                          ? "opacity-50 bg-panel-bg/20 border-panel-border/20"
+                                          : isChanged
+                                          ? "bg-accent/10 border-accent/40 shadow-xs"
+                                          : "bg-panel-bg/60 border-panel-border/40"
+                                      )}
                                     >
-                                      {isChecked ? (
-                                        <CheckSquare size={16} className="text-accent shrink-0" />
-                                      ) : (
-                                        <Square size={16} className="text-text-muted hover:text-text-primary shrink-0" />
-                                      )}
-                                    </button>
-
-                                    {/* Type Badge & Icon */}
-                                    <span className="text-[9px] px-1 py-0.2 rounded bg-panel-bg border border-panel-border text-text-muted font-bold shrink-0 flex items-center gap-1">
-                                      {item.type === "category" ? (
-                                        <>
-                                          <Folder size={11} className="text-folder-icon shrink-0" />
-                                          <span>フォルダ</span>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <Layers size={11} className="text-accent shrink-0" />
-                                          <span>リスト</span>
-                                        </>
-                                      )}
-                                    </span>
-
-                                    {bulkRenameTab === "quick" ? (
-                                      <div className="flex items-center gap-2 w-full min-w-0">
-                                        <span className={cn("text-xs font-mono truncate w-1/3 shrink-0", isChecked ? "text-text-muted" : "text-text-muted/60")} title={`${item.parentPath} / ${item.originalName}`}>
-                                          {item.originalName}
+                                      {/* Tree Indent Guide */}
+                                      {item.depth > 0 && (targetScope === "all_items" || targetScope === "all_categories") && (
+                                        <span className="text-text-muted/60 text-[11px] font-mono select-none shrink-0 -ml-1">
+                                          └
                                         </span>
-                                        <ArrowRight size={12} className="text-text-muted shrink-0" />
-                                        <input
-                                          type="text"
-                                          disabled={!isChecked}
-                                          value={quickNames[item.id] ?? item.originalName}
-                                          onChange={(e) =>
-                                            setQuickNames((prev) => ({ ...prev, [item.id]: e.target.value }))
-                                          }
-                                          className="flex-1 min-w-0 bg-panel-bg border border-panel-border text-text-primary px-2 py-1 text-xs font-mono focus:outline-none focus:border-accent rounded-xs disabled:opacity-50"
-                                        />
-                                      </div>
-                                    ) : (
-                                      <div className="flex items-center gap-2 w-full min-w-0 text-xs font-mono truncate">
-                                        <span className={cn("truncate w-1/3 shrink-0", isChecked ? "text-text-muted" : "text-text-muted/60")} title={`${item.parentPath} / ${item.originalName}`}>
-                                          {item.originalName}
-                                        </span>
-                                        <ArrowRight size={12} className="text-text-muted shrink-0" />
+                                      )}
+
+                                      {/* Checkbox */}
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleItemRenameCheck(item.id)}
+                                        className="p-0.5 shrink-0 cursor-pointer"
+                                      >
+                                        {isChecked ? (
+                                          <CheckSquare size={16} className="text-accent shrink-0" />
+                                        ) : (
+                                          <Square size={16} className="text-text-muted hover:text-text-primary shrink-0" />
+                                        )}
+                                      </button>
+
+                                      {/* Drag Handle to drop name into Search Box in TEXT REPLACE tab */}
+                                      {bulkRenameTab === "replace" && (
                                         <span
-                                          className={cn(
-                                            "truncate flex-1 font-mono",
-                                            !isChecked
-                                              ? "text-text-muted/60 line-through"
-                                              : isChanged
-                                              ? "text-accent font-bold"
-                                              : "text-text-primary"
-                                          )}
+                                          draggable
+                                          onDragStart={(e) => {
+                                            e.stopPropagation();
+                                            e.dataTransfer.setData("application/x-rename-text", item.originalName);
+                                            e.dataTransfer.setData("text/plain", item.originalName);
+                                            e.dataTransfer.effectAllowed = "copy";
+                                          }}
+                                          title={t("Drag to Search Text box above", "上の「置換前」欄へドラッグ＆ドロップ")}
+                                          className="p-0.5 text-text-muted hover:text-accent cursor-grab active:cursor-grabbing shrink-0"
                                         >
-                                          {item.newName}
+                                          <GripVertical size={13} />
                                         </span>
-                                      </div>
-                                    )}
-                                  </div>
+                                      )}
+
+                                      {/* Type Badge & Icon */}
+                                      <span className="text-[9px] px-1 py-0.2 rounded bg-panel-bg border border-panel-border text-text-muted font-bold shrink-0 flex items-center gap-1 select-none">
+                                        {item.type === "category" ? (
+                                          <>
+                                            <Folder size={11} className="text-folder-icon shrink-0" />
+                                            <span>フォルダ</span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Layers size={11} className="text-accent shrink-0" />
+                                            <span>リスト</span>
+                                          </>
+                                        )}
+                                      </span>
+
+                                      {bulkRenameTab === "quick" ? (
+                                        <div className="flex items-center gap-2 w-full min-w-0">
+                                          <span className={cn("text-xs font-mono truncate w-1/3 shrink-0 select-text", isChecked ? "text-text-muted" : "text-text-muted/60")} title={`${item.parentPath} / ${item.originalName}`}>
+                                            {item.originalName}
+                                          </span>
+                                          <ArrowRight size={12} className="text-text-muted shrink-0" />
+                                          <input
+                                            type="text"
+                                            disabled={!isChecked}
+                                            value={quickNames[item.id] ?? item.originalName}
+                                            onChange={(e) =>
+                                              setQuickNames((prev) => ({ ...prev, [item.id]: e.target.value }))
+                                            }
+                                            className="flex-1 min-w-0 bg-panel-bg border border-panel-border text-text-primary px-2 py-1 text-xs font-mono focus:outline-none focus:border-accent rounded-xs disabled:opacity-50"
+                                          />
+                                        </div>
+                                      ) : (
+                                        <div className="flex items-center gap-2 w-full min-w-0 text-xs font-mono">
+                                          <span
+                                            className={cn(
+                                              "truncate shrink-0 select-text cursor-text transition-colors",
+                                              bulkRenameTab === "replace"
+                                                ? cn(
+                                                    "w-[48%] px-2 py-0.5 rounded-xs border bg-root-bg",
+                                                    isChecked
+                                                      ? "text-text-primary border-panel-border/80 hover:border-accent/70"
+                                                      : "text-text-muted/60 border-panel-border/30"
+                                                  )
+                                                : cn(
+                                                    "w-1/3",
+                                                    isChecked ? "text-text-primary" : "text-text-muted/60"
+                                                  )
+                                            )}
+                                            title={`${item.parentPath} / ${item.originalName}`}
+                                          >
+                                            {item.originalName}
+                                          </span>
+                                          <ArrowRight size={12} className="text-text-muted shrink-0" />
+                                          <span
+                                            className={cn(
+                                              "truncate flex-1 font-mono select-none",
+                                              !isChecked
+                                                ? "text-text-muted/50 line-through"
+                                                : isChanged
+                                                ? "text-accent font-bold"
+                                                : "text-text-muted"
+                                            )}
+                                          >
+                                            {item.newName}
+                                          </span>
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
                                 </React.Fragment>
                               );
                             })
