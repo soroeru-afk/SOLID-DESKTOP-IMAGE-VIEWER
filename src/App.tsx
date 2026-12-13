@@ -10705,18 +10705,18 @@ Images imported: ${importedImages}`);
                                 <SolidButton
                                   onClick={handleExportSystemConfig}
                                   className="flex-1 justify-center text-[10px] py-1.5 gap-1"
-                                  title={t("Export system config & rename patterns to JSON", "システム設定と置換パターンをJSONファイルとして保存")}
+                                  title={t("Export system config & rename patterns to JSON", "システム設定と置換パターンをJSONファイルとして出力")}
                                 >
                                   <Download size={11} />
-                                  <span>{t("EXPORT CONFIG", "設定を保存")}</span>
+                                  <span>{t("EXPORT JSON", "JSON出力")}</span>
                                 </SolidButton>
                                 <SolidButton
                                   onClick={() => systemConfigImportInputRef.current?.click()}
                                   className="flex-1 justify-center text-[10px] py-1.5 gap-1"
-                                  title={t("Import system config or rename patterns JSON", "JSONファイルからシステム設定や置換パターンを復元")}
+                                  title={t("Import system config or rename patterns JSON", "JSONファイルからシステム設定や置換パターンを読み込み")}
                                 >
                                   <Upload size={11} />
-                                  <span>{t("IMPORT CONFIG", "設定を読込")}</span>
+                                  <span>{t("IMPORT JSON", "JSON読込")}</span>
                                 </SolidButton>
                                 <input
                                   ref={systemConfigImportInputRef}

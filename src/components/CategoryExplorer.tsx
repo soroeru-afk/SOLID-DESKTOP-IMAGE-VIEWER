@@ -3098,20 +3098,20 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
                               <button
                                 type="button"
                                 onClick={handleExportPatternsJson}
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold border border-panel-border bg-root-bg text-text-secondary hover:text-text-primary hover:border-accent rounded-xs cursor-pointer transition-colors"
-                                title={t("Export patterns to JSON file", "置換パターンをJSONファイルに書き出し")}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold border border-panel-border bg-root-bg text-text-secondary hover:text-text-primary hover:border-accent rounded-xs cursor-pointer transition-colors"
+                                title={t("Export patterns to JSON file", "置換パターンをJSONファイルとして出力")}
                               >
                                 <Download size={10} />
-                                <span>JSON</span>
+                                <span>{t("EXPORT JSON", "JSON出力")}</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => patternImportInputRef.current?.click()}
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold border border-panel-border bg-root-bg text-text-secondary hover:text-text-primary hover:border-accent rounded-xs cursor-pointer transition-colors"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold border border-panel-border bg-root-bg text-text-secondary hover:text-text-primary hover:border-accent rounded-xs cursor-pointer transition-colors"
                                 title={t("Import patterns from JSON file", "JSONファイルから置換パターンを読み込み")}
                               >
                                 <Upload size={10} />
-                                <span>JSON</span>
+                                <span>{t("IMPORT JSON", "JSON読込")}</span>
                               </button>
                               <input
                                 ref={patternImportInputRef}
