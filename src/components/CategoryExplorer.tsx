@@ -55,6 +55,7 @@ import {
   buildRenamePatternsExportPayload,
   downloadJsonFile,
   extractLeadingSymbolPrefix,
+  formatLocalFileTimestamp,
   loadRenameReplacePatterns,
   parseAndApplySystemConfigJson,
   saveRenameReplacePatterns,
@@ -863,13 +864,15 @@ export const CategoryExplorer: React.FC<CategoryExplorerProps> = ({
     showRenamePatternToast(t(`Loaded: ${pattern.label}`, `読込: ${pattern.label}`));
   };
 
-  const handleExportPatternsJson = () => {
+  const handleExportPatternsJson = async () => {
     const payload = buildRenamePatternsExportPayload(savedReplacePatterns);
-    const ts = new Date().toISOString().slice(0, 10);
-    downloadJsonFile(payload, `rename-patterns-${ts}.json`);
-    showRenamePatternToast(
-      t(`Exported ${savedReplacePatterns.length} pattern(s)`, `${savedReplacePatterns.length}件のパターンを書き出しました`)
-    );
+    const ts = formatLocalFileTimestamp();
+    const saved = await downloadJsonFile(payload, `ImageViewer_Pattern_${ts}.json`);
+    if (saved) {
+      showRenamePatternToast(
+        t(`Exported ${savedReplacePatterns.length} pattern(s)`, `${savedReplacePatterns.length}件のパターンを書き出しました`)
+      );
+    }
   };
 
   const handleImportPatternsJsonChange = async (e: React.ChangeEvent<HTMLInputElement>) => {

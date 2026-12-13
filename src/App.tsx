@@ -133,6 +133,7 @@ import { ReactSortable } from "react-sortablejs";
 import {
   buildSystemConfigExportPayload,
   downloadJsonFile,
+  formatLocalFileTimestamp,
   parseAndApplySystemConfigJson,
 } from "./lib/systemConfig";
 
@@ -5061,11 +5062,12 @@ function createPRNG(seed: number) {
     setShowExportModal(true);
   };
 
-  const handleExportSystemConfig = () => {
+  const handleExportSystemConfig = async () => {
     try {
       const payload = buildSystemConfigExportPayload();
-      const ts = new Date().toISOString().slice(0, 10);
-      downloadJsonFile(payload, `solid-viewer-system-config-${ts}.json`);
+      const ts = formatLocalFileTimestamp();
+      const saved = await downloadJsonFile(payload, `ImageViewer_SystemConfig_${ts}.json`);
+      if (!saved) return;
       const patternCount = payload.renameReplacePatterns.length;
       const settingCount = Object.keys(payload.settings).length;
       showNotification(

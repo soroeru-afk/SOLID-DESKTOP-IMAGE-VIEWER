@@ -194,17 +194,60 @@ export function buildRenamePatternsExportPayload(
   };
 }
 
-export function downloadJsonFile(data: unknown, filename: string): void {
+export function formatLocalFileTimestamp(date: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const y = date.getFullYear();
+  const m = pad(date.getMonth() + 1);
+  const d = pad(date.getDate());
+  const hh = pad(date.getHours());
+  const mm = pad(date.getMinutes());
+  const ss = pad(date.getSeconds());
+  return `${y}-${m}-${d}_${hh}${mm}${ss}`;
+}
+
+export async function downloadJsonFile(data: unknown, filename: string): Promise<boolean> {
+  const safeName = filename.trim() || `ImageViewer_Export_${formatLocalFileTimestamp()}.json`;
   const jsonStr = JSON.stringify(data, null, 2);
   const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
+
+  // Prefer File System Access API in standalone PWA / Chromium so suggestedName is always populated in Save dialog
+  if (typeof window !== "undefined" && "showSaveFilePicker" in window) {
+    try {
+      const handle = await (window as any).showSaveFilePicker({
+        suggestedName: safeName,
+        types: [
+          {
+            description: "JSON File",
+            accept: { "application/json": [".json"] },
+          },
+        ],
+      });
+      const writable = await handle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      return true;
+    } catch (err: any) {
+      if (err?.name === "AbortError") {
+        return false;
+      }
+      // Fallback to <a download> when running inside restricted iframe or unsupported context
+    }
+  }
+
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = filename;
+  link.download = safeName;
+  link.setAttribute("download", safeName);
+  link.type = "application/json";
+  link.style.display = "none";
   document.body.appendChild(link);
   link.click();
-  document.body.removeChild(link);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  window.setTimeout(() => {
+    link.remove();
+    URL.revokeObjectURL(url);
+  }, 5000);
+  return true;
 }
 
 export interface ImportSystemConfigResult {
