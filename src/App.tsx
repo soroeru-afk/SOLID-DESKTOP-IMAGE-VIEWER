@@ -7284,6 +7284,86 @@ Images imported: ${importedImages}`);
     setTimeout(() => URL.revokeObjectURL(url), 100);
   };
 
+  const externalDragBlobUrlRef = React.useRef<string | null>(null);
+  const externalDragRevokeTimerRef = React.useRef<number | null>(null);
+
+  const handleExternalImageDragStart = (
+    e: React.DragEvent<HTMLElement>,
+    image: LoadedImage,
+  ) => {
+    if (!e.dataTransfer) return;
+
+    if (externalDragRevokeTimerRef.current !== null) {
+      window.clearTimeout(externalDragRevokeTimerRef.current);
+      externalDragRevokeTimerRef.current = null;
+    }
+    if (externalDragBlobUrlRef.current) {
+      URL.revokeObjectURL(externalDragBlobUrlRef.current);
+      externalDragBlobUrlRef.current = null;
+    }
+
+    const mimeType =
+      image.type || image.data?.type || "application/octet-stream";
+
+    // DownloadURL uses ':' as delimiter; also strip characters invalid in Windows filenames
+    let safeFileName = (image.name || "image")
+      .replace(/[:/\\*?"<>|\r\n]+/g, "_")
+      .trim();
+    if (!safeFileName) safeFileName = "image";
+
+    if (!/\.[a-z0-9]{2,5}$/i.test(safeFileName)) {
+      const extMap: Record<string, string> = {
+        "image/png": ".png",
+        "image/jpeg": ".jpg",
+        "image/webp": ".webp",
+        "image/gif": ".gif",
+        "image/avif": ".avif",
+        "image/bmp": ".bmp",
+        "image/svg+xml": ".svg",
+      };
+      const fallbackExt = extMap[mimeType.toLowerCase()] || "";
+      if (fallbackExt) safeFileName += fallbackExt;
+    }
+
+    let dragUrl = image.url;
+    if (image.data) {
+      dragUrl = URL.createObjectURL(image.data);
+      externalDragBlobUrlRef.current = dragUrl;
+    }
+
+    e.dataTransfer.effectAllowed = "copy";
+    if (dragUrl) {
+      // Chromium DownloadURL payload: "<mime>:<filename>:<url>" (preserves original raw PNG/prompt metadata)
+      e.dataTransfer.setData(
+        "DownloadURL",
+        `${mimeType}:${safeFileName}:${dragUrl}`,
+      );
+    }
+  };
+
+  const handleExternalImageDragEnd = () => {
+    const urlToRevoke = externalDragBlobUrlRef.current;
+    if (!urlToRevoke) return;
+    externalDragRevokeTimerRef.current = window.setTimeout(() => {
+      URL.revokeObjectURL(urlToRevoke);
+      if (externalDragBlobUrlRef.current === urlToRevoke) {
+        externalDragBlobUrlRef.current = null;
+      }
+      externalDragRevokeTimerRef.current = null;
+    }, 15000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (externalDragRevokeTimerRef.current !== null) {
+        window.clearTimeout(externalDragRevokeTimerRef.current);
+      }
+      if (externalDragBlobUrlRef.current) {
+        URL.revokeObjectURL(externalDragBlobUrlRef.current);
+      }
+    };
+  }, []);
+
   const handleDownloadSelected = async () => {
     const selected = images.filter(img => selectedImageIds.has(img.id));
     if (selected.length === 0) return;
@@ -13853,9 +13933,8 @@ Images imported: ${importedImages}`);
                   });
                 }}
               >
-                <motion.img
+                <motion.div
                   key={selectedImage.id}
-                  src={selectedImage.url}
                   style={{ x: imgX, y: imgY }}
                   initial={{
                     scale: fullscreenScale,
@@ -13863,12 +13942,8 @@ Images imported: ${importedImages}`);
                     rotateY: fullscreenFlipX ? 180 : 0,
                   }}
                   animate={imgControls}
-                  className={cn(
-                    "w-full h-full object-contain block select-none",
-                    fullscreenScale > 1.0 ? "cursor-move" : "cursor-default",
-                  )}
+                  className="w-full h-full flex items-center justify-center select-none"
                   drag={fullscreenScale > 1.0}
-                  draggable={false}
                   dragConstraints={{
                     left: -maxDragX,
                     right: maxDragX,
@@ -13876,28 +13951,58 @@ Images imported: ${importedImages}`);
                     bottom: maxDragY,
                   }}
                   dragElastic={0.1}
-                  onLoad={(e) => {
-                    setImgDims({
-                      w: e.currentTarget.naturalWidth,
-                      h: e.currentTarget.naturalHeight,
-                    });
-                    imgControls.start({
-                      scale: fullscreenScale,
-                      rotate: fullscreenRotation,
-                      rotateY: fullscreenFlipX ? 180 : 0,
-                      transition: { duration: 0.05 },
-                    });
-                  }}
-                  onDoubleClick={(e) => {
-                    e.stopPropagation();
-                    setFullscreenScale(1);
-                    setFullscreenRotation(0);
-                    setFullscreenFlipX(false);
-                    wasContinuouslyRotatedRef.current = false;
-                    imgControls.start({ x: 0, y: 0, scale: 1, rotate: 0, rotateY: 0 });
-                  }}
-                  title="Drag to Move / Scroll to Zoom / Double-click to Reset"
-                />
+                >
+                  <img
+                    src={selectedImage.url}
+                    alt={selectedImage.name}
+                    className={cn(
+                      "w-full h-full object-contain block select-none",
+                      fullscreenScale > 1.0
+                        ? "cursor-move"
+                        : "cursor-grab active:cursor-grabbing",
+                    )}
+                    draggable={fullscreenScale <= 1.0}
+                    onDragStart={(e) => {
+                      if (fullscreenScale > 1.0) {
+                        e.preventDefault();
+                        return;
+                      }
+                      handleExternalImageDragStart(e, selectedImage);
+                    }}
+                    onDragEnd={handleExternalImageDragEnd}
+                    onLoad={(e) => {
+                      setImgDims({
+                        w: e.currentTarget.naturalWidth,
+                        h: e.currentTarget.naturalHeight,
+                      });
+                      imgControls.start({
+                        scale: fullscreenScale,
+                        rotate: fullscreenRotation,
+                        rotateY: fullscreenFlipX ? 180 : 0,
+                        transition: { duration: 0.05 },
+                      });
+                    }}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      setFullscreenScale(1);
+                      setFullscreenRotation(0);
+                      setFullscreenFlipX(false);
+                      wasContinuouslyRotatedRef.current = false;
+                      imgControls.start({ x: 0, y: 0, scale: 1, rotate: 0, rotateY: 0 });
+                    }}
+                    title={
+                      fullscreenScale > 1.0
+                        ? t(
+                            "Drag to Move / Scroll to Zoom / Double-click to Reset",
+                            "ドラッグで移動 / ホイールでズーム / ダブルクリックでリセット",
+                          )
+                        : t(
+                            "Drag to External App or Desktop / Scroll to Zoom / Double-click to Reset",
+                            "外部アプリ・デスクトップへドラッグ可能 / ホイールでズーム / ダブルクリックでリセット",
+                          )
+                    }
+                  />
+                </motion.div>
               </div>
 
               <AnimatePresence>
